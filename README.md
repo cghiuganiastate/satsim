@@ -1,137 +1,64 @@
-<div align="center">
+# Satellite Simulator Readme
+Here you will find the links to go to the satellite simulator:
 
-# SatSim - Iowa State University
+[Main Satellite Simulator](https://cghiuganiastate.github.io/satsim/)
 
-**Six-Degree-of-Freedom Spacecraft Simulator**
+Here is the link to the spacecraft editor where you can setup your spacecraft:
 
-Explore spacecraft translation, attitude control, and docking in an interactive browser environment.
-
-[**Launch Simulator**](https://sm-nasim.github.io/satsim/) · [**Open Spacecraft Editor**](https://sm-nasim.github.io/satsim/editor/) · [**Report an Issue**](https://github.com/sm-nasim/satsim/issues)
+[Spacecraft Editor](https://cghiuganiastate.github.io/satsim/editor/)
 
 ![Spacecraft above Earth](BG_2.jpg)
 
-</div>
+# User Guide
+## Satellite Simulator
+When you first start the satellite simulator, you should see a screen which gives you the option to load your spacecraft .stl file, your docking port .stl file, your spacecraft config .json file, and your initial position .json file. You can press the button to start the simulation using the default model and config to play around with it.
 
-## Overview
+Once you are in the simulation, you can find the controls in the bottom left corner. Your state is in the top right corner. If you are in orbit or selfie stick camera mode, you can left click and drag to move the camera around, and scroll to zoom. This webapp uses the backtick key as its modifier. This is usually to the left of the 1 key, and shared with the ~ key. 
 
-SatSim provides a 3D environment for practicing spacecraft maneuvers and exploring custom spacecraft configurations. Use the included scenario to get started, or import your own spacecraft geometry, propulsion layout, and docking setup.
-
-- **6DOF motion:** control translation along three axes and rotation in roll, pitch, and yaw.
-- **Attitude control:** switch between thrusters, reaction wheels, and control moment gyroscopes (CMGs).
-- **Custom spacecraft:** configure models, mass properties, thrusters, cameras, and lights in the editor.
-- **Docking practice:** maneuver toward a docking structure or a configured static target spacecraft.
-- **Flight feedback:** monitor position, velocity, attitude, fuel, and docking status.
-- **Collision visualization:** compare the visual collision bounds with the actual physics box.
-- **Custom keyboard controls:** remap movement keys and import or export your bindings.
-
-## Quick Start
-
-1. Open the [simulator](https://sm-nasim.github.io/satsim/).
-2. Choose the option to start with the default model and configuration.
-3. The simulation begins paused. Hold **Backtick** and press **P** to resume or undock.
-4. Use **W / S / A / D / Q / E** to translate and **I / K / J / L / U / O** to rotate.
-5. Press **C** to change camera mode. In orbit and selfie-stick views, drag with the left mouse button to move the camera and scroll to zoom.
-
-> **Backtick** is the ` key, usually located to the left of **1** and shared with **~**. Hold it while pressing a shortcut key.
-
-## Flight Controls
-
-### Movement
-
-These are the default bindings. Axis labels follow the simulator's coordinate conventions.
-
-| Action | Positive direction | Negative direction |
-| --- | --- | --- |
-| Translate X | A | D |
-| Translate Y | E | Q |
-| Translate Z | W | S |
-| Pitch | K | I |
-| Yaw | J | L |
-| Roll | O | U |
-
-Select **Customize Controls** in the simulator to change or reset movement bindings. Your preferences are saved in the current browser; export them to transfer a layout to another browser or computer.
-
-### View and Simulation Shortcuts
-
-| Control | Action |
+| Default Controls | Action |
 | --- | --- |
+| WASDQE | Translation |
+| IJKLUO | Rotations |
 | C | Cycle camera modes |
-| V | Toggle spacecraft lights |
-| T | Cycle attitude-control modes |
-| Caps Lock | Toggle fine-control mode |
-| Backtick + P | Pause or resume; undock when docked |
-| Backtick + F | Alternate pause/resume and undock shortcut |
-| Backtick + R | Reset the simulation |
-| Backtick + H | Toggle collision and hull visualization |
-| Backtick + B | Toggle docking-zone boxes |
-| Backtick + X | Toggle distance information |
-| Backtick + Z | Cycle the docking zone shown in the HUD |
+| V | Toggle Lights |
+| Caps Lock | Fine control mode |
+| T | Cycle attitude actuator(thrusters, reaction wheels or CMG) |
 
-## Load a Custom Scenario
-
-Use the start-page upload fields to supply your scenario files. The interface supports:
-
-| File | Purpose |
-| --- | --- |
-| Spacecraft model (`.stl`) | Geometry of the spacecraft you control |
-| Docking-port model (`.stl`) | Geometry of the docking structure |
-| Complete configuration (`.json`) | Spacecraft properties and component configuration |
-| Initial position and orientation (`.json`) | Starting spacecraft pose and supported docking parameters |
-| Second spacecraft model (`.stl`) | Optional static target geometry |
-| Second spacecraft position (`.json`) | Placement of the static target |
-| Second spacecraft docking location (`.json`) | Docking reference for the static target |
-
-The repository includes [an example spacecraft configuration](example-spacecraftconfig.json), [a target position file](example-secondspacecraftposition.json), and [a target docking-location file](example-secondspacecraft_dockingport.json) for reference.
+You start paused. Return to your starting location and orientation after leaving the docking area to redock. Once you are docked, the game will pause, to unpause/undock press \`+P. For ease of use \`+F is also bound to undock. Controls can be remapped, and you can save your changes using the export button. Fine Control mode will activate the thrusters for a blip, and then wont fire again until you lift off the key and press again. You can set the duration of the blip using the timed firing slider.
 
 ### Docking
-
-Use the docking information in the HUD to monitor your approach. After undocking, leave the docking area before attempting to dock again. A successful docking pauses the simulation; use **Backtick + P** or **Backtick + F** to undock.
-
-### Inspect Collision Bounds
-
-Press **Backtick + H** to display both spacecraft collision representations:
-
-- **Green wireframe:** the visual collision bounding box.
-- **Magenta edges:** the actual Cannon physics collision box.
-
-These boxes should overlap as the spacecraft translates and rotates. The browser console also reports the model transforms, bounding-box measurements, body pose, shape offset, and center-of-mass metadata to help diagnose alignment issues.
-
-## Spacecraft Editor
-
-Open the [editor](https://sm-nasim.github.io/satsim/editor/) to build or revise a spacecraft configuration.
-
-1. **Import the model.** Load your spacecraft STL and check its dimensions and orientation.
-2. **Set the units.** Use metric units throughout. Convert millimeter-based CAD exports to meters with a scale factor of `0.001`; inch-based exports require `0.0254`.
-3. **Configure mass properties.** Enter the spacecraft mass, fuel, inertia, and center-of-mass information.
-4. **Add components.** Configure thrusters, cameras, lights, reaction wheels, and CMGs as needed.
-5. **Export the configuration and model.** Load the exported files together in the simulator.
-
-Import a saved configuration to continue editing later. In the editor, left-drag to orbit the camera and scroll to zoom.
-
-### Scale and Coordinate Consistency
-
-New editor exports store model scale, position, and rotation in the JSON configuration. Load that config with the original CAD STL (or the editor's new source-geometry STL export). The simulator applies the model transform and CG translation once; component positions receive the same CG translation. Keep the original CAD as the editor source when revising a design.
-
-Older configurations without `editorFormatVersion: 2` retain the previous workflow and require their matching transformed, CG-shifted STL. To migrate, load the exact STL/config pair that already works in the simulator into the updated editor. Legacy import treats that STL as simulator-ready geometry, leaves component coordinates unchanged, and positions the model at +CG so relative placement matches the simulator. Old rotation and translation entries remain visible and editable. A compensating base pose preserves the imported model placement, so the old transforms are not applied twice. Export a new config and source model together for subsequent editing. Previously exported STLs with transforms baked into their vertices must not be paired with a new source-geometry config.
-
-Thruster key assignments in the editor refer to internal control commands. Physical keyboard remapping is managed separately through **Customize Controls** in the simulator.
-
-### Current Limitations
-
-- Some editor visualizations may require toggling their visibility off and on after a change.
-- Reaction-wheel positions currently do not affect the simulation.
-- Nonorthogonal reaction-wheel layouts, configurations with more than three wheels, and multiple-CMG configurations require further validation.
-
-## Troubleshooting
-
-| Issue | Suggested action |
+To dock, you must manuver your spacecraft to a certain position, speed, and orientation. The docking port STL model will have a collision box generated for it. For reliability, this is a simple *bounding box* enclosing the whole STL file. This means if you model a tunnel for your docking port, you will be *unable to fly inside it*.
+(The reason for this is that collisions for non-convex shapes is computationally hard to solve)
+In the updated version, there are two docking locations: press \`+Z to toggle the HUD showing docking alignment for location 1 and 2.
+| To set starting location & orientation | Start->Rotate/Translate S/C->Export Position |
 | --- | --- |
-| Spacecraft does not move | Resume the simulation and check the active control bindings and available fuel. |
-| Model appears too large or too small | Check the CAD export units and the scale applied in the editor. |
-| Editor visualization appears stale | Toggle the affected visualization off and on. |
-| Collision appears displaced | Enable collision visualization and compare the green and magenta boxes; inspect the console transforms. |
-| Published site shows an older version | Wait for the [Pages deployment](https://github.com/sm-nasim/satsim/actions) to finish, then hard refresh with **Cmd + Shift + R** on macOS or **Ctrl + Shift + R** on Windows/Linux. |
+| To set second docking port location | Start->Fly to second docking port location->Export Position |
 
-## Feedback and Issue Reports
+### Autopilot
+Press the + on the Autopilot Window to open it. Apply code will compile it, the enabled checkbox will run the code. Export program will download the program, and import will load whatever file you give it. You have an input box if you need to input text to your program, and an output box if you need to read values from your program as its running.
+ 
+If you thought I was nice enough to give you an actual autopilot, think again haha. But I show you how to read in your state information, and activate controls. That should be enough to get you started. Want more? Do more! Pacman is loving it. You might need to dig around the code to read what variables are what for more advanced autopilot features...or maybe I'll just give you a full list of measurements you have and thats that. 
 
-Submit bugs and suggestions through [GitHub Issues](https://github.com/sm-nasim/satsim/issues). For reproducible reports, include your browser and operating system, the steps to reproduce the issue, relevant model and configuration files, and any console errors or screenshots.
+## Editor
+The editor is where you will be setting up your Model, Thrusters, Cameras, CMGs and RWs, and Lights. All units are in metric. This may be updated in the future.
+
+The camera is an orbit camera, you can click and drag to move the camera around, and scroll to zoom. When importing STLs from Solidworks, you may need to scale them by .001, if so please check that box there to scale your model into meters.
+
+The editor might have little bugs where visualizations dont update unless you turn stuff off and on again. Please take note of this.
+
+If you have geometry inside your model, weird things might happen. I will try to patch it out as issues occur but please take care.
+
+### Export/Import
+You can resume editing your config by importing it, and you can export it to save it and edit it later. Usually drag and drop works for most files.
+
+### Thrusters
+Thrusters can be bound using autobind(recommended), or you can bind them to any button(be careful you dont cause a conflict). In the editor you can see a preview of what your controls will do.
+
+### Attitude
+The postions of reaction wheels have no effect so those lines may be left blank. Also, I think if your reaction wheels are not orthogonal or you have more than 3, the simulation may freak out. This may also happen if you have more than 1 CMG, I haven't tested it. Please let me know if this happens.
+
+# Problems
+If you have any problems, or suggestions for improvements, please let me know. 
+
+Good luck and have fun!
+
