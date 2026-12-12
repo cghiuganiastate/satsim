@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 
+// Art direction: zero emissive on any static material in this file — objects
+// are lit by the sun rig and scene lamps only, so the dark side stays dark.
+// (Functional state-feedback glows like thruster firing live elsewhere.)
+
 // BoxGeometry orders its material groups +X, −X, +Y, −Y, +Z, −Z.
 // These labels are part of the hull finish and add no collision geometry.
 function trainingHullMaterials() {
@@ -24,7 +28,7 @@ function trainingHullMaterials() {
     const map = new THREE.CanvasTexture(canvas);
     map.colorSpace = THREE.SRGBColorSpace;
     return new THREE.MeshStandardMaterial({
-      map, emissive: 0x252d36, metalness: 0.18, roughness: 0.55
+      map, metalness: 0.18, roughness: 0.55
     });
   });
 }
@@ -34,7 +38,7 @@ export function createTrainingSpacecraft() {
   craft.name = 'Training spacecraft';
 
   const frame = new THREE.MeshStandardMaterial({ color: 0x586c80, metalness: 0.4, roughness: 0.5 });
-  const solar = new THREE.MeshStandardMaterial({ color: 0x235486, emissive: 0x101c2e, roughness: 0.45 });
+  const solar = new THREE.MeshStandardMaterial({ color: 0x235486, roughness: 0.45 });
   const rail = new THREE.MeshStandardMaterial({ color: 0xcdab63, metalness: 0.38, roughness: 0.5 });
   craft.add(new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.78, 0.78), trainingHullMaterials()));
 
@@ -88,7 +92,7 @@ export function createTrainingSpacecraft() {
     craft.add(housing);
 
     const lens = new THREE.Mesh(new THREE.CircleGeometry(0.036, 16), new THREE.MeshStandardMaterial({
-      color: 0xaebac0, emissive: 0xffeed1, roughness: 0.3
+      color: 0xaebac0, roughness: 0.3
     }));
     lens.name = `docking_${side}-lens`;
     lens.position.set(x, 0, 0.442);
@@ -102,10 +106,10 @@ export function createTrainingDockingPort() {
   port.name = 'Training docking port';
   const body = new THREE.MeshStandardMaterial({ color: 0x8b9baa, metalness: 0.45, roughness: 0.48 });
   const face = new THREE.MeshStandardMaterial({
-    color: 0x263744, emissive: 0x111b26, metalness: 0.25, roughness: 0.55
+    color: 0x263744, metalness: 0.25, roughness: 0.55
   });
   const guides = new THREE.MeshStandardMaterial({
-    color: 0xffc466, emissive: 0x5b2e08, metalness: 0.15, roughness: 0.55
+    color: 0xffc466, metalness: 0.15, roughness: 0.55
   });
   const mountingFlange = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.032, 32), body);
   mountingFlange.position.y = 0.084;
@@ -153,11 +157,11 @@ export function createTrainingDockingPort() {
 export function createTrainingTarget() {
   const target = new THREE.Group();
   target.name = 'Training cargo tug';
-  const gold = new THREE.MeshStandardMaterial({ color: 0xc49b56, emissive: 0x39260c, metalness: 0.4, roughness: 0.52 });
+  const gold = new THREE.MeshStandardMaterial({ color: 0xc49b56, metalness: 0.4, roughness: 0.52 });
   const metal = new THREE.MeshStandardMaterial({ color: 0xa9bcc9, metalness: 0.5, roughness: 0.48 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x283744, metalness: 0.28, roughness: 0.55 });
-  const cells = new THREE.MeshStandardMaterial({ color: 0x423769, emissive: 0x17102b, roughness: 0.48 });
-  const guide = new THREE.MeshStandardMaterial({ color: 0x91f1ee, emissive: 0x1a6a72, roughness: 0.45 });
+  const cells = new THREE.MeshStandardMaterial({ color: 0x423769, roughness: 0.48 });
+  const guide = new THREE.MeshStandardMaterial({ color: 0x91f1ee, roughness: 0.45 });
 
   const hull = new THREE.Group();
   hull.name = 'Cargo tug pressure vessel';

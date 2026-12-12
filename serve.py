@@ -5,9 +5,17 @@ import socketserver
 import sys
 import time
 import threading
+import mimetypes
+
+# Ensure ES modules are served with a JavaScript MIME type (Windows registry
+# can otherwise map .js to text/plain, which makes browsers reject modules).
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("text/javascript", ".mjs")
+mimetypes.add_type("text/css", ".css")
 
 # --- Configuration ---
-PORT = 8000
+HOST = "0.0.0.0"  # Listen on all network interfaces (not just localhost)
+PORT = 8001
 FILE_PREFIX = "index"
 FILE_SUFFIX = ".html"
 CHECK_INTERVAL = 5  # seconds between file update checks
@@ -54,7 +62,13 @@ class CustomHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
     target_file = None
     current_file_mtime = 0
     lock = threading.Lock()
-    
+
+    def end_headers(self):
+        # Always revalidate: browsers heuristically cache static JS modules and
+        # will otherwise keep running stale code after edits.
+        self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
     def do_GET(self):
         # If the user requests the root directory, serve our target file
         if self.path == '/':
@@ -111,8 +125,9 @@ if __name__ == "__main__":
     update_thread.start()
 
     # Start the server
-    with socketserver.TCPServer(("", PORT), CustomHTTPRequestHandler) as httpd:
-        print(f"Serving '{file_to_serve}' at http://localhost:{PORT}")
+    with socketserver.TCPServer((HOST, PORT), CustomHTTPRequestHandler) as httpd:
+        print(f"Serving '{file_to_serve}' at http://{HOST}:{PORT} (all interfaces)")
+        print(f"Local access: http://localhost:{PORT}")
         print("Press Ctrl+C to stop the server.")
         try:
             httpd.serve_forever()

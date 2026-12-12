@@ -22,7 +22,8 @@ import {
   consumeFuel,
   getFuelStatus,
   resetFuel,
-  setFuelProperties
+  setFuelProperties,
+  setSpacecraftAxesVisible
 } from './spacecraftManager.js';
 import { AttitudeControlSystem } from './attitudeControl.js';
 import { LampManager } from './lampManager.js';
@@ -31,6 +32,7 @@ import { createThrusterVisual, setThrusterEffectActive, updateThrusterEffects } 
 // Extracted modules
 import { getConfiguration, getSpacecraftModel } from './configLoader.js';
 import { loadSpaceStation, setupLighting, addEyeChart } from './environmentSetup.js';
+import { addTerraEtLuna } from './terraEtLuna.js';
 import { addInspectionVehicle, setInspectionCollisionVisibility } from './inspectionVehicle.js';
 import { DockingManager } from './dockingManager.js';
 import { MissionClock } from './missionClock.js';
@@ -53,26 +55,30 @@ import {
 } from './controlBindings.js';
 export function startSimulation() {
   const CONVEX_HULLS_PATH = 'convex-hulls.json';
-  const ssaoEnabled = window.graphicsSettings?.ssaoEnabled === true;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.CubeTextureLoader().load([
-    'right.png', 'left.png', 'top.png', 'bottom.png', 'front.png', 'back.png'
-  ]);
+  // The old cube-map skybox was retired to assets/skybox/ and replaced by the
+  // "Sol, Terra et Luna" backdrop built by addTerraEtLuna() below.
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap; // Soft, smoother shadows
   renderer.outputColorSpace = THREE.SRGBColorSpace; // Better color output
   function resizeRenderer() {
     const { innerWidth: width, innerHeight: height, devicePixelRatio } = window;
-    const pixelBudget = ssaoEnabled ? 2500000 : 1300000;
+    const pixelBudget = 1300000;
     const scale = Math.sqrt(pixelBudget / Math.max(1, width * height));
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2, scale));
     renderer.setSize(width, height);
   }
   resizeRenderer();
   document.getElementById('simulation-container').appendChild(renderer.domElement);
+
+  // Sky backdrop: sun disc, earth + cloud shell + atmosphere, the moon, and a
+  // star dome. Pure scene objects, so every render path (the post-pipeline
+  // main view and the MultiView windows) picks them up automatically; the
+  // returned handle animates them and renders the main view.
+  const terraEtLuna = addTerraEtLuna(scene, renderer);
 
   const world = new CANNON.World();
   world.gravity.set(0, 0, 0);
@@ -91,27 +97,42 @@ export function startSimulation() {
   let stationCollisionReady = false;
   let inspectionVehicle;
   let collisionHullsVisible = false;
+  let gizmosVisible = false; // Spacecraft/docking/world axes gizmos (` + \)
   let dockingManager;
   let missionClock;
   let soundManager;
-  let composer; // EffectComposer for post-processing (SSAO + FXAA)
-  let fxaaPass; // FXAA anti-aliasing pass (needs resolution uniform updates on resize)
   let defaultProperties = null;
   let controlBindings = loadBindings();
   let pendingBindingActionId = null;
   const controlsPanel = document.getElementById('controls-panel');
   
   let showDistanceInfo = false;
+  // Debug FPS overlay state: toggled with Backtick + =, sampled in animate().
+  let showFpsCounter = false;
+  const FPS_UPDATE_INTERVAL = 500; // ms between readout refreshes
+  let fpsFrameCount = 0;
+  let fpsWindowStart = performance.now();
   let raycaster = new THREE.Raycaster();
   let maxDistance = 100;
   
   let fineControlMode = false;
   let fineControlKeys = {};
   let fineControlProcessedKeys = {};
-  let fineControlKeyStartTimes = {};
+  // Fine-control pulse budgets, counted in PHYSICS STEPS (1/60 s each): a
+  // plain blip is one fixed step, timed firing is the slider duration in
+  // simulated seconds — identical impulses at any rendered framerate.
+  let fineControlKeyStepsRemaining = {};
   let timedFiringEnabled = false;
   let firingDuration = 5.0;
   let torquePercentage = 50; // Percentage of max torque to use (1-100)
+
+  // Fixed-timestep physics: the sim banks real elapsed time per frame and
+  // spends it in fixed 1/60 s slices, so motion and fuel use are identical
+  // at any framerate. The clamp avoids the "spiral of death" after long
+  // stalls (background tab, GC pause): at most ~15 catch-up steps per frame.
+  const FIXED_TIMESTEP = 1 / 60;
+  const MAX_SIM_TIME_PER_FRAME = 0.25; // seconds of real time credited per frame
+  let physicsAccumulator = 0;
   
   let initialPosition = new CANNON.Vec3(0, -3, 5.5);
   let initialOrientation = new CANNON.Quaternion();
@@ -258,6 +279,7 @@ export function startSimulation() {
       // Load the second (static) spacecraft + its docking port
       dockingManager.loadSecondSpacecraft();
 
+      scheduleMaterialScan(); // spacecraft + docking port + SC2 are in the scene
       return main(config);
     };
     return new Promise((resolve, reject) => {
@@ -270,16 +292,34 @@ export function startSimulation() {
   // Static environment (space station, lights, eye chart) now lives in environmentSetup.js
   loadSpaceStation(scene, loadedStation => {
     station = loadedStation;
+    scheduleMaterialScan();
     renderer.shadowMap.needsUpdate = true;
     addInspectionVehicle(scene, world, station).then(vehicle => {
       inspectionVehicle = vehicle;
+      scheduleMaterialScan();
       renderer.shadowMap.needsUpdate = true;
       setInspectionCollisionVisibility(vehicle, collisionHullsVisible);
       updateDemoAvailability();
     }).catch(error => console.error('Dream Chaser failed to load:', error));
   });
-  setupLighting(scene, ssaoEnabled ? 2048 : 1024);
+  const sunRig = setupLighting(scene); // one sun, three cascaded shadow windows (environmentSetup.js)
   addEyeChart(scene);
+
+  // CSM material registration is EVENT-DRIVEN: the sim used to traverse the
+  // whole scene graph every frame just to find unpatched MeshStandardMaterials
+  // (thousands of GLB nodes, 60x a second). Now a scan runs when scheduled
+  // after each async model load, plus whenever the scene's top-level child
+  // count changes — which catches any loader that adds a model root without a
+  // hook. Steady-state per-frame cost is a single integer comparison.
+  let materialScanQueued = true; // the first animate() creates the CSM, then scans
+  let lastScanChildCount = -1;
+  function runMaterialScan() {
+    sunRig.applyToMaterials(scene);
+    lastScanChildCount = scene.children.length;
+    materialScanQueued = false;
+  }
+  const scheduleMaterialScan = () => { materialScanQueued = true; };
+  window.satsimScheduleMaterialScan = scheduleMaterialScan; // live-reload hook (modelControls.js)
 
   let thrusters = [];
   const keyToThrusterIndices = Object.fromEntries(CONTROL_COMMAND_KEYS.map(command => [command, []]));
@@ -434,7 +474,7 @@ export function startSimulation() {
     Object.keys(keys).forEach(key => delete keys[key]);
     fineControlKeys = {};
     fineControlProcessedKeys = {};
-    fineControlKeyStartTimes = {};
+    fineControlKeyStepsRemaining = {};
   }
 
   function updateControlInstructions() {
@@ -645,6 +685,7 @@ export function startSimulation() {
       fineControlMode = !fineControlMode;
       fineControlKeys = {};
       fineControlProcessedKeys = {};
+      fineControlKeyStepsRemaining = {};
       return;
     }
     
@@ -659,9 +700,14 @@ export function startSimulation() {
       if (!fineControlProcessedKeys[command]) {
         fineControlKeys[command] = true;
         fineControlProcessedKeys[command] = true;
-        // Record the start time for timed firing
-        if (timedFiringEnabled && !fineControlKeyStartTimes[command]) {
-          fineControlKeyStartTimes[command] = performance.now();
+        // Arm a pulse budget counted in physics steps: a plain fine-control
+        // blip is exactly one 1/60 s step; timed firing is the slider's
+        // duration in simulated seconds. Re-pressing while a pulse is still
+        // running does not extend it (matches the old start-time guard).
+        if (!fineControlKeyStepsRemaining[command]) {
+          fineControlKeyStepsRemaining[command] = timedFiringEnabled
+            ? Math.max(1, Math.round(firingDuration / FIXED_TIMESTEP))
+            : 1;
         }
       }
     } else if (command) {
@@ -692,9 +738,23 @@ export function startSimulation() {
       toggleUIVisibility('distance-info', showDistanceInfo);
       screenInfo?.setEnabled('distance-info', showDistanceInfo);
     }
+    if (backtickPressed && k === '=' && !e.repeat) {
+      showFpsCounter = !showFpsCounter;
+      toggleUIVisibility('fps-counter', showFpsCounter);
+      // Start a fresh sampling window so the first readout is current.
+      fpsFrameCount = 0;
+      fpsWindowStart = performance.now();
+    }
     if (backtickPressed && k === 'b' && !e.repeat) {
       lampManager?.setHelpersVisible(false);
       dockingManager.toggleDockingBoxes();
+    }
+    if (backtickPressed && k === '\\' && !e.repeat) {
+      // Toggle all orientation gizmos (spacecraft, docking approaches, world)
+      gizmosVisible = !gizmosVisible;
+      setSpacecraftAxesVisible(gizmosVisible);
+      dockingManager?.setDockingAxesVisible(gizmosVisible);
+      sunRig?.setWorldAxesVisible?.(gizmosVisible);
     }
     if (backtickPressed && k === 'z') {
       // Cycle which docking zone the HUD shows info for
@@ -836,6 +896,13 @@ export function startSimulation() {
       lampManager.helpersVisible = false;
       lampManager.lampHelpers.forEach(helper => helper.visible = false);
     }
+
+    if (gizmosVisible) {
+      gizmosVisible = false;
+      setSpacecraftAxesVisible(false);
+      dockingManager?.setDockingAxesVisible(false);
+      sunRig?.setWorldAxesVisible?.(false);
+    }
     
     camSys.reset();
     thrusters.forEach(t => {
@@ -876,8 +943,10 @@ export function startSimulation() {
     if (timedFiringToggle) {
       timedFiringToggle.addEventListener('change', (e) => {
         timedFiringEnabled = e.target.checked;
-        // Clear key start times when toggling
-        fineControlKeyStartTimes = {};
+        // Drop any running pulse budgets when toggling (also stops armed
+        // blips, matching the old end-of-frame clear).
+        fineControlKeyStepsRemaining = {};
+        fineControlKeys = {};
       });
     }
     
@@ -950,20 +1019,24 @@ export function startSimulation() {
       // Initialize all systems with the combined configuration
       thrusters = await initializeThrustersWithConfig(config.thrusters, CANNON, satMesh, keyToThrusterIndices, createThrusterVisual, centerOfMassOffset);
       window.thrusters = thrusters;
+      scheduleMaterialScan(); // thruster nozzle materials registered for CSM
       initializeThrusterMenu();
       initializeControllerMenu();
       
       // Load hulls from the JSON file
       loadConvexHulls(CONVEX_HULLS_PATH, scene, world).then(ready => {
         stationCollisionReady = ready;
+        scheduleMaterialScan();
         updateDemoAvailability();
       });
       
       // Load attitude control configuration
       await attitudeControl.initializeWithConfigs(config.reactionwheels, config.cmg);
+      scheduleMaterialScan();
       
       // Load lamps configuration
       await lampManager.loadLampsWithConfig(config.lamps);
+      scheduleMaterialScan();
       
       multiView = new MultiView(renderer, scene, camSys);
       
@@ -976,38 +1049,7 @@ export function startSimulation() {
       throw error;
     }
 
-    // Start with the direct renderer, even when ambient shadows are requested.
     animate();
-    if (ssaoEnabled) {
-      initializeAmbientShadows().catch(error => console.warn('Ambient shadows could not be loaded:', error));
-    }
-  }
-
-  async function initializeAmbientShadows() {
-    const [{ EffectComposer }, { RenderPass }, { SSAOPass }, { ShaderPass }, { OutputPass }, { FXAAShader }] =
-      await Promise.all([
-        import('three/addons/postprocessing/EffectComposer.js'),
-        import('three/addons/postprocessing/RenderPass.js'),
-        import('three/addons/postprocessing/SSAOPass.js'),
-        import('three/addons/postprocessing/ShaderPass.js'),
-        import('three/addons/postprocessing/OutputPass.js'),
-        import('three/addons/shaders/FXAAShader.js')
-      ]);
-    const camera = camSys.getCamera();
-    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-    const postProcessing = new EffectComposer(renderer);
-    postProcessing.addPass(new RenderPass(scene, camera));
-    const ssaoPass = new SSAOPass(scene, camera, size.x, size.y);
-    ssaoPass.kernelRadius = 0.5;
-    ssaoPass.minDistance = 0.001;
-    ssaoPass.maxDistance = 0.05;
-    postProcessing.addPass(ssaoPass);
-    postProcessing.addPass(new OutputPass());
-    const antialiasing = new ShaderPass(FXAAShader);
-    antialiasing.material.uniforms.resolution.value.set(1 / size.x, 1 / size.y);
-    postProcessing.addPass(antialiasing);
-    fxaaPass = antialiasing;
-    composer = postProcessing;
   }
 
   const clock = new THREE.Clock();
@@ -1016,6 +1058,16 @@ export function startSimulation() {
   const TARGET_FPS = 60;
   const FRAME_DURATION = 1000 / TARGET_FPS;
   let lastFrameTime = performance.now();
+  // HUD DOM writes run at 30 Hz: the docking/telemetry numbers change faster
+  // than the eye can read at 60, and every write is a text-node mutation plus
+  // a potential style recalc. Flight logic and rendering stay per-frame.
+  const HUD_UPDATE_INTERVAL = 1000 / 30;
+  let lastHudUpdate = 0;
+  // Camera pose trackers: the cascade windows follow the active camera, so
+  // the paused-shadow logic below must notice when the camera moves.
+  const lastCamPos = new THREE.Vector3(1e9, 1e9, 1e9);
+  const lastCamQuat = new THREE.Quaternion(0, 0, 0, 0);
+  let lastCamProjKey = '';
   
   function animate(){
     requestAnimationFrame(animate);
@@ -1031,7 +1083,19 @@ export function startSimulation() {
     
     // Update last frame time, accounting for any excess to maintain steady frame rate
     lastFrameTime = currentTime - (elapsed % frameDuration);
-    
+
+    // Debug FPS readout: counts frames that cleared the limiter above (i.e.
+    // frames actually rendered), refreshed at FPS_UPDATE_INTERVAL while visible.
+    if (showFpsCounter) {
+      fpsFrameCount++;
+      if (currentTime - fpsWindowStart >= FPS_UPDATE_INTERVAL) {
+        const fps = Math.round(fpsFrameCount * 1000 / (currentTime - fpsWindowStart));
+        updateUIText('fps-counter', `${fps} FPS`);
+        fpsFrameCount = 0;
+        fpsWindowStart = currentTime;
+      }
+    }
+
     const dt = clock.getDelta();
 
     // Skip shadow re-rendering when paused — nothing in the scene moves, so
@@ -1039,18 +1103,22 @@ export function startSimulation() {
     // starts (and often stays) paused/docked.
     renderer.shadowMap.autoUpdate = !paused;
 
-    // Handle timed firing: check if any keys have exceeded their firing duration
-    if (fineControlMode && timedFiringEnabled) {
-      Object.entries(fineControlKeyStartTimes).forEach(([key, startTime]) => {
-        const elapsed = (currentTime - startTime) / 1000; // Convert to seconds
-        if (elapsed >= firingDuration) {
-          // Remove from fineControlKeys to stop firing
-          delete fineControlKeys[key];
-          delete fineControlKeyStartTimes[key];
-        }
-      });
+    // The cascade windows follow the ACTIVE camera, so orbiting/zooming or
+    // switching camera modes while paused re-aims them. autoUpdate is frozen
+    // while paused, so request a single one-shot shadow refresh on motion.
+    if (camSys && sunRig.ready) {
+      const cam = camSys.getCamera();
+      const projKey = `${cam.fov}|${cam.aspect}|${cam.near}|${cam.far}`;
+      if (lastCamPos.distanceToSquared(cam.position) > 1e-12 ||
+          Math.abs(lastCamQuat.dot(cam.quaternion)) < 1 - 1e-7 ||
+          projKey !== lastCamProjKey) {
+        if (paused) renderer.shadowMap.needsUpdate = true;
+        lastCamPos.copy(cam.position);
+        lastCamQuat.copy(cam.quaternion);
+        lastCamProjKey = projKey;
+      }
     }
-    
+
     if (!specialThrusterModeEnabled && checkSpecialThrusterModeDate()) {
       specialThrusterModeEnabled = true;
     }
@@ -1102,49 +1170,80 @@ export function startSimulation() {
         studentController.update();
       }
 
-      if (attitudeControl && attitudeControl.loaded && attitudeControl.mode !== 'thrusters') {
-        const torque = new CANNON.Vec3(0, 0, 0);
-        const isCMGMode = attitudeControl.mode === 'cmgs';
-        
-        // Get max torque from the active attitude control system
-        let maxTorque = 0.5; // Default fallback
-        if (isCMGMode && attitudeControl.cmgs.length > 0) {
-          // Use average max torque from all CMGs
-          maxTorque = attitudeControl.cmgs.reduce((sum, cmg) => sum + cmg.maxTorque, 0) / attitudeControl.cmgs.length;
-        } else if (!isCMGMode && attitudeControl.reactionWheels.length > 0) {
-          // Use average max torque from all reaction wheels
-          maxTorque = attitudeControl.reactionWheels.reduce((sum, wheel) => sum + wheel.maxTorque, 0) / attitudeControl.reactionWheels.length;
-        }
-        
-        // Calculate torque per axis based on percentage
-        const torquePerAxis = maxTorque * (torquePercentage / 100);
-        
-        if (fineControlMode) {
-          // Swap I and K for CMGs
-          if (isCMGMode ? isKeyActive(CONTROL_COMMANDS.pitchPositive) : isKeyActive(CONTROL_COMMANDS.pitchNegative)) torque.x += torquePerAxis;
-          if (isCMGMode ? isKeyActive(CONTROL_COMMANDS.pitchNegative) : isKeyActive(CONTROL_COMMANDS.pitchPositive)) torque.x -= torquePerAxis;
-          // Swap J and L for CMGs
-          if (isCMGMode ? isKeyActive(CONTROL_COMMANDS.yawPositive) : isKeyActive(CONTROL_COMMANDS.yawNegative)) torque.y += torquePerAxis;
-          if (isCMGMode ? isKeyActive(CONTROL_COMMANDS.yawNegative) : isKeyActive(CONTROL_COMMANDS.yawPositive)) torque.y -= torquePerAxis;
-          // Swap U and O for CMGs
-          if (isCMGMode ? isKeyActive(CONTROL_COMMANDS.rollPositive) : isKeyActive(CONTROL_COMMANDS.rollNegative)) torque.z += torquePerAxis;
-          if (isCMGMode ? isKeyActive(CONTROL_COMMANDS.rollNegative) : isKeyActive(CONTROL_COMMANDS.rollPositive)) torque.z -= torquePerAxis;
+      // Bank this frame's real elapsed time, then spend it below in fixed
+      // 1/60 s slices. Control forces are applied inside every step because
+      // Cannon zeroes its force/torque accumulators after each integration.
+      physicsAccumulator = Math.min(physicsAccumulator + dt, MAX_SIM_TIME_PER_FRAME);
+
+      const runPhysicsStep = () => {
+        if (attitudeControl && attitudeControl.loaded && attitudeControl.mode !== 'thrusters') {
+          const torque = new CANNON.Vec3(0, 0, 0);
+          const isCMGMode = attitudeControl.mode === 'cmgs';
+          
+          // Get max torque from the active attitude control system
+          let maxTorque = 0.5; // Default fallback
+          if (isCMGMode && attitudeControl.cmgs.length > 0) {
+            // Use average max torque from all CMGs
+            maxTorque = attitudeControl.cmgs.reduce((sum, cmg) => sum + cmg.maxTorque, 0) / attitudeControl.cmgs.length;
+          } else if (!isCMGMode && attitudeControl.reactionWheels.length > 0) {
+            // Use average max torque from all reaction wheels
+            maxTorque = attitudeControl.reactionWheels.reduce((sum, wheel) => sum + wheel.maxTorque, 0) / attitudeControl.reactionWheels.length;
+          }
+          
+          // Calculate torque per axis based on percentage
+          const torquePerAxis = maxTorque * (torquePercentage / 100);
+          
+          if (fineControlMode) {
+            // Swap I and K for CMGs
+            if (isCMGMode ? isKeyActive(CONTROL_COMMANDS.pitchPositive) : isKeyActive(CONTROL_COMMANDS.pitchNegative)) torque.x += torquePerAxis;
+            if (isCMGMode ? isKeyActive(CONTROL_COMMANDS.pitchNegative) : isKeyActive(CONTROL_COMMANDS.pitchPositive)) torque.x -= torquePerAxis;
+            // Swap J and L for CMGs
+            if (isCMGMode ? isKeyActive(CONTROL_COMMANDS.yawPositive) : isKeyActive(CONTROL_COMMANDS.yawNegative)) torque.y += torquePerAxis;
+            if (isCMGMode ? isKeyActive(CONTROL_COMMANDS.yawNegative) : isKeyActive(CONTROL_COMMANDS.yawPositive)) torque.y -= torquePerAxis;
+            // Swap U and O for CMGs
+            if (isCMGMode ? isKeyActive(CONTROL_COMMANDS.rollPositive) : isKeyActive(CONTROL_COMMANDS.rollNegative)) torque.z += torquePerAxis;
+            if (isCMGMode ? isKeyActive(CONTROL_COMMANDS.rollNegative) : isKeyActive(CONTROL_COMMANDS.rollPositive)) torque.z -= torquePerAxis;
+          } else {
+            // Swap I and K for CMGs
+            if (isCMGMode ? isKeyActive(CONTROL_COMMANDS.pitchPositive) : isKeyActive(CONTROL_COMMANDS.pitchNegative)) torque.x += torquePerAxis;
+            if (isCMGMode ? isKeyActive(CONTROL_COMMANDS.pitchNegative) : isKeyActive(CONTROL_COMMANDS.pitchPositive)) torque.x -= torquePerAxis;
+            // Swap J and L for CMGs
+            if (isCMGMode ? isKeyActive(CONTROL_COMMANDS.yawPositive) : isKeyActive(CONTROL_COMMANDS.yawNegative)) torque.y += torquePerAxis;
+            if (isCMGMode ? isKeyActive(CONTROL_COMMANDS.yawNegative) : isKeyActive(CONTROL_COMMANDS.yawPositive)) torque.y -= torquePerAxis;
+            // Swap U and O for CMGs
+            if (isCMGMode ? isKeyActive(CONTROL_COMMANDS.rollPositive) : isKeyActive(CONTROL_COMMANDS.rollNegative)) torque.z += torquePerAxis;
+            if (isCMGMode ? isKeyActive(CONTROL_COMMANDS.rollNegative) : isKeyActive(CONTROL_COMMANDS.rollPositive)) torque.z -= torquePerAxis;
+          }
+          if (torque.length() > 0) attitudeControl.applyControlTorque(torque);
         } else {
-          // Swap I and K for CMGs
-          if (isCMGMode ? isKeyActive(CONTROL_COMMANDS.pitchPositive) : isKeyActive(CONTROL_COMMANDS.pitchNegative)) torque.x += torquePerAxis;
-          if (isCMGMode ? isKeyActive(CONTROL_COMMANDS.pitchNegative) : isKeyActive(CONTROL_COMMANDS.pitchPositive)) torque.x -= torquePerAxis;
-          // Swap J and L for CMGs
-          if (isCMGMode ? isKeyActive(CONTROL_COMMANDS.yawPositive) : isKeyActive(CONTROL_COMMANDS.yawNegative)) torque.y += torquePerAxis;
-          if (isCMGMode ? isKeyActive(CONTROL_COMMANDS.yawNegative) : isKeyActive(CONTROL_COMMANDS.yawPositive)) torque.y -= torquePerAxis;
-          // Swap U and O for CMGs
-          if (isCMGMode ? isKeyActive(CONTROL_COMMANDS.rollPositive) : isKeyActive(CONTROL_COMMANDS.rollNegative)) torque.z += torquePerAxis;
-          if (isCMGMode ? isKeyActive(CONTROL_COMMANDS.rollNegative) : isKeyActive(CONTROL_COMMANDS.rollPositive)) torque.z -= torquePerAxis;
+          Object.entries(keyToThrusterIndices).forEach(([key, indices]) => {
+            const keyIsPressed = isKeyActive(key);
+            if (keyIsPressed && indices.length && !translationCommands.has(key)) {
+              indices.forEach(i => {
+                const t = thrusters[i]; if (!t) return;
+                if (isThrusterDisabled(i)) { setThrusterActive(t, false); return; }
+                const fuelStatus = getFuelStatus();
+                if (fuelStatus.fuelMass <= 0) { if (t.active) setThrusterActive(t, false); return; }
+                if (!t.thrust || !t.isp || t.isp <= 0 || isNaN(t.thrust) || isNaN(t.isp)) { console.error("Thruster has invalid properties, skipping.", t); if (t.active) setThrusterActive(t, false); return; }
+                const forceLocal = t.dir.scale(t.thrust);
+                satBody.applyLocalForce(forceLocal, t.pos);
+                const fuelConsumptionRate = t.thrust / (t.isp * 9.81);
+                const fuelConsumed = fuelConsumptionRate * FIXED_TIMESTEP;
+                const remainingFuel = consumeFuel(fuelConsumed);
+                if (remainingFuel <= 0) { if (t.active) setThrusterActive(t, false); return; }
+
+                // FIX: Visually activate the thruster
+                if (!t.active) {
+                  setThrusterActive(t, true);
+                }
+              });
+            }
+          });
         }
-        if (torque.length() > 0) attitudeControl.applyControlTorque(torque);
-      } else {
+        
         Object.entries(keyToThrusterIndices).forEach(([key, indices]) => {
           const keyIsPressed = isKeyActive(key);
-          if (keyIsPressed && indices.length && !translationCommands.has(key)) {
+          if (keyIsPressed && indices.length && translationCommands.has(key)) {
             indices.forEach(i => {
               const t = thrusters[i]; if (!t) return;
               if (isThrusterDisabled(i)) { setThrusterActive(t, false); return; }
@@ -1154,7 +1253,7 @@ export function startSimulation() {
               const forceLocal = t.dir.scale(t.thrust);
               satBody.applyLocalForce(forceLocal, t.pos);
               const fuelConsumptionRate = t.thrust / (t.isp * 9.81);
-              const fuelConsumed = fuelConsumptionRate * dt;
+              const fuelConsumed = fuelConsumptionRate * FIXED_TIMESTEP;
               const remainingFuel = consumeFuel(fuelConsumed);
               if (remainingFuel <= 0) { if (t.active) setThrusterActive(t, false); return; }
 
@@ -1165,33 +1264,35 @@ export function startSimulation() {
             });
           }
         });
-      }
-      
-      Object.entries(keyToThrusterIndices).forEach(([key, indices]) => {
-        const keyIsPressed = isKeyActive(key);
-        if (keyIsPressed && indices.length && translationCommands.has(key)) {
-          indices.forEach(i => {
-            const t = thrusters[i]; if (!t) return;
-            if (isThrusterDisabled(i)) { setThrusterActive(t, false); return; }
-            const fuelStatus = getFuelStatus();
-            if (fuelStatus.fuelMass <= 0) { if (t.active) setThrusterActive(t, false); return; }
-            if (!t.thrust || !t.isp || t.isp <= 0 || isNaN(t.thrust) || isNaN(t.isp)) { console.error("Thruster has invalid properties, skipping.", t); if (t.active) setThrusterActive(t, false); return; }
-            const forceLocal = t.dir.scale(t.thrust);
-            satBody.applyLocalForce(forceLocal, t.pos);
-            const fuelConsumptionRate = t.thrust / (t.isp * 9.81);
-            const fuelConsumed = fuelConsumptionRate * dt;
-            const remainingFuel = consumeFuel(fuelConsumed);
-            if (remainingFuel <= 0) { if (t.active) setThrusterActive(t, false); return; }
 
-            // FIX: Visually activate the thruster
-            if (!t.active) {
-              setThrusterActive(t, true);
-            }
-          });
-        }
-      });
-      
-      stepSpacecraftPhysics(world, satBody, 1 / 60);
+        stepSpacecraftPhysics(world, satBody, FIXED_TIMESTEP);
+
+        // Spend one step (1/60 s) of every armed fine-control pulse budget.
+        // Single-frame blips carry a budget of 1, so they apply force for
+        // exactly one integration step at any framerate; timed firing runs
+        // for its configured number of simulated seconds.
+        Object.entries(fineControlKeyStepsRemaining).forEach(([command, stepsLeft]) => {
+          if (stepsLeft <= 1) {
+            delete fineControlKeys[command];
+            delete fineControlKeyStepsRemaining[command];
+          } else {
+            fineControlKeyStepsRemaining[command] = stepsLeft - 1;
+          }
+        });
+      };
+
+      while (physicsAccumulator >= FIXED_TIMESTEP) {
+        // Spend one slice before running it — the accumulator MUST shrink
+        // every iteration or this loop never terminates.
+        physicsAccumulator -= FIXED_TIMESTEP;
+        runPhysicsStep();
+      }
+    } else {
+      // Paused (or body not loaded): no physics ran this frame, so discard
+      // armed pulses the way the old end-of-frame clear did — nothing should
+      // fire stale after unpausing.
+      fineControlKeys = {};
+      fineControlKeyStepsRemaining = {};
     }
 
     if (getSpacecraftBody()) {
@@ -1202,6 +1303,18 @@ export function startSimulation() {
     updateThrusterEffects(thrusters, dt);
 
     camSys.update();
+
+    // Re-aim the cascaded sun shadows at the active camera and register any
+    // newly loaded materials. Near cascades keep the spacecraft's self-
+    // shadowing crisp at any range; the far cascade keeps Gateway shadowed
+    // wherever the craft flies (replaces the old craft-centered window).
+    sunRig.update(camSys.getCamera());
+    // Event-driven CSM material scan (see the setupLighting block above):
+    // scheduled after model loads + a top-level child-count change check.
+    if (materialScanQueued || scene.children.length !== lastScanChildCount) runMaterialScan();
+
+    // Sky backdrop animation (earth/moon spin, cloud drift, star pixel ratio)
+    terraEtLuna.update(dt);
 
     if (lampManager) {
       lampManager.updateLamps();
@@ -1217,32 +1330,11 @@ export function startSimulation() {
       }
     });
 
-    // Only clear fineControlKeys if timed firing is NOT enabled
-    // When timed firing is enabled, keys are cleared by the duration check logic
-    if (!timedFiringEnabled) {
-      fineControlKeys = {};
-    }
-
-    // Docking logic — checks ALL zones to determine actual dock state
+    // Docking logic — checks ALL zones to determine actual dock state.
+    // This decides the real docked state, so it stays per-frame.
     const dockingStatus = dockingManager.isInDockingZone(satBody);
     if (!dockingStatus.inBox) hasLeftDockingBoxOnce = true;
 
-    // HUD display — shows info for the SELECTED zone (cycled with ` + z).
-    // This is separate from the actual docking logic above.
-    const hudStatus = dockingManager.getSelectedDockingZoneStatus(satBody);
-    if (hudStatus) {
-      updateUIText('dock-distance', hudStatus.distance.toFixed(3));
-      updateUIText('angular-diff', hudStatus.angleDiff.toFixed(2));
-      updateUIText('docking-speed', hudStatus.speed.toFixed(3));
-      updateUIText('docking-angular-speed', hudStatus.angularSpeed.toFixed(3));
-      updateUIText('docking-target-label', hudStatus.label);
-    } else {
-      updateUIText('dock-distance', dockingStatus.distance.toFixed(3));
-      updateUIText('angular-diff', dockingStatus.angleDiff.toFixed(2));
-      updateUIText('docking-speed', dockingStatus.speed.toFixed(3));
-      updateUIText('docking-angular-speed', dockingStatus.angularSpeed.toFixed(3));
-    }
-    
     if (!isDocked && canDock && hasLeftDockingBoxOnce && dockingStatus.inBox && dockingStatus.inAngle && dockingStatus.withinSpeedLimits && dockingStatus.withinAngularSpeedLimit) {
       isDocked = true; paused = true;
       updateUIText('docking-status', 'DOCKED');
@@ -1255,55 +1347,63 @@ export function startSimulation() {
       canDock = true;
     }
 
-    const fuelStatus = getFuelStatus();
-      updateUI({
-      satBody,
-      hudElement: document.getElementById('status-panel'),
-      isPaused: paused,
-      fuelMass: fuelStatus.fuelMass,
-      maxFuelMass: fuelStatus.maxFuelMass,
-      dryMass: fuelStatus.dryMass,
-      attitudeControl,
-      lampManager,
-      thrusters,
-      station,
-      inspectionVehicle,
-      dockingPortMesh: window.dockingPortMesh,
-      secondSpacecraftMesh: dockingManager.secondSpacecraftMesh,
-      satMesh,
-      raycaster,
-      maxDistance,
-      showDistanceInfo,
-      cameraSystem: camSys,
-      fineControlMode,
-      isDocked,
-      dockingStatus: hudStatus || dockingStatus
-    });
-    
-    // Update clock display
-    missionClock.update(paused, isDocked);
+    // HUD display — shows info for the SELECTED zone (cycled with ` + z).
+    // Throttled to 30 Hz: these are DOM writes; the sim logic above is not.
+    const nowMs = performance.now();
+    if (nowMs - lastHudUpdate >= HUD_UPDATE_INTERVAL) {
+      lastHudUpdate = nowMs;
+      const hudStatus = dockingManager.getSelectedDockingZoneStatus(satBody);
+      if (hudStatus) {
+        updateUIText('dock-distance', hudStatus.distance.toFixed(3));
+        updateUIText('angular-diff', hudStatus.angleDiff.toFixed(2));
+        updateUIText('docking-speed', hudStatus.speed.toFixed(3));
+        updateUIText('docking-angular-speed', hudStatus.angularSpeed.toFixed(3));
+        updateUIText('docking-target-label', hudStatus.label);
+      } else {
+        updateUIText('dock-distance', dockingStatus.distance.toFixed(3));
+        updateUIText('angular-diff', dockingStatus.angleDiff.toFixed(2));
+        updateUIText('docking-speed', dockingStatus.speed.toFixed(3));
+        updateUIText('docking-angular-speed', dockingStatus.angularSpeed.toFixed(3));
+      }
 
-    // Render through the SSAO composer; fall back to direct rendering if the
-    // composer hasn't been initialized yet.
-    if (composer) {
-      composer.render();
-    } else {
-      renderer.render(scene, camSys.getCamera());
+      const fuelStatus = getFuelStatus();
+      updateUI({
+        satBody,
+        hudElement: document.getElementById('status-panel'),
+        isPaused: paused,
+        fuelMass: fuelStatus.fuelMass,
+        maxFuelMass: fuelStatus.maxFuelMass,
+        dryMass: fuelStatus.dryMass,
+        attitudeControl,
+        lampManager,
+        thrusters,
+        station,
+        inspectionVehicle,
+        dockingPortMesh: window.dockingPortMesh,
+        secondSpacecraftMesh: dockingManager.secondSpacecraftMesh,
+        satMesh,
+        raycaster,
+        maxDistance,
+        showDistanceInfo,
+        cameraSystem: camSys,
+        fineControlMode,
+        isDocked,
+        dockingStatus: hudStatus || dockingStatus
+      });
+
+      // Update clock display
+      missionClock.update(paused, isDocked);
     }
+
+    // Main view renders through the Terra et Luna post pipeline (HDR bloom +
+    // occlusion-masked glare + lens flare); MultiView windows render directly.
+    terraEtLuna.renderFrame(camSys.getCamera());
     multiView?.render();
   }
 
   window.addEventListener('resize', ()=>{
     resizeRenderer();
-    if (composer) {
-      composer.setPixelRatio(renderer.getPixelRatio());
-      composer.setSize(window.innerWidth, window.innerHeight);
-    }
-    if (fxaaPass) {
-      const pixelRatio = renderer.getPixelRatio();
-      fxaaPass.material.uniforms['resolution'].value.x = 1 / (window.innerWidth * pixelRatio);
-      fxaaPass.material.uniforms['resolution'].value.y = 1 / (window.innerHeight * pixelRatio);
-    }
+    terraEtLuna.resize(); // keep the sky post pipeline's render targets in step
     camSys?.handleResize();
   });
 

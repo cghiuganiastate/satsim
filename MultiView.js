@@ -116,7 +116,8 @@ export class MultiView {
     panel.append(header, surface, zoomBar);
     this.container.appendChild(panel);
 
-    const camera = new THREE.PerspectiveCamera(75, 1, 0.01, 1000);
+    // far = 20000 covers the "Terra et Luna" sky backdrop (see CameraSystem.js)
+    const camera = new THREE.PerspectiveCamera(75, 1, 0.01, 20000);
     const controls = new OrbitControls(camera, surface);
     controls.enableDamping = true;
     controls.minDistance = 0.1;

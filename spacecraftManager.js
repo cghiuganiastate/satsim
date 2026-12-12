@@ -16,6 +16,9 @@ let spacecraftBoundingBoxMesh = null;
 let spacecraftBody = null;
 let collisionDebug = null;
 let collisionDebugVisible = false;
+// Orientation axes gizmo on the spacecraft — hidden by default (` + \ toggles)
+let spacecraftAxesVisible = false;
+let spacecraftAxesHelper = null;
 
 // Green triangles describe the visual box; magenta edges are read from Cannon.
 // The latter lives in world space so it independently verifies the body transform.
@@ -271,9 +274,11 @@ function processLoadedModel(model, rotation, centroidModel, properties, scene, w
 
   installCollisionDebug(model, spacecraftGroup, spacecraftBody, scene, box);
 
-  // Add axes helper to the group
+  // Add axes helper to the group (hidden by default; ` + \ toggles all gizmos)
   const satAxes = new THREE.AxesHelper(2);
+  satAxes.visible = spacecraftAxesVisible;
   spacecraftGroup.add(satAxes);
+  spacecraftAxesHelper = satAxes;
 
   // Call the callback with the spacecraft body and the main group
   if (onLoaded) onLoaded(spacecraftBody, spacecraftGroup);
@@ -290,6 +295,13 @@ export function toggleSpacecraftBoundingBoxVisibility(visible) {
   if (spacecraftBoundingBoxMesh) {
     spacecraftBoundingBoxMesh.visible = visible;
   }
+}
+
+// Show/hide the orientation axes gizmo on the spacecraft (` + \)
+export function setSpacecraftAxesVisible(visible) {
+  spacecraftAxesVisible = visible;
+  if (spacecraftAxesHelper) spacecraftAxesHelper.visible = visible;
+  return visible;
 }
 
 // Get the spacecraft body
@@ -465,7 +477,9 @@ export function initializeDefaultSpacecraft(scene, world, properties = null) {
   scene.add(satMesh);
 
   const satAxes = new THREE.AxesHelper(2);
+  satAxes.visible = spacecraftAxesVisible;
   satMesh.add(satAxes);
+  spacecraftAxesHelper = satAxes;
 
   // Preserve the default physics dimensions (half extents 1) in its debug box.
   installCollisionDebug(satMesh, satMesh, satBody, scene,

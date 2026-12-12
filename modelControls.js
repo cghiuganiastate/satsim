@@ -55,7 +55,6 @@ propertiesFileInput.addEventListener('change', (event) => {
       spacecraftProperties.maxFuelMass = properties.maxFuelMass || 5;
       spacecraftProperties.inertia = properties.inertia || null;
       
-      document.getElementById('hull-status').textContent = 'Properties loaded successfully';
       console.log('Properties loaded:', spacecraftProperties);
       
       // Apply properties to the spacecraft
@@ -65,7 +64,6 @@ propertiesFileInput.addEventListener('change', (event) => {
       
     } catch (error) {
       console.error('Error parsing properties file:', error);
-      document.getElementById('hull-status').textContent = 'Error loading properties file';
     }
   };
   reader.readAsText(file);
@@ -94,6 +92,7 @@ modelFileInput.addEventListener('change', (event) => {
     window.satBody = body;
     window.satMesh = mesh;
     window.camSys = new CameraSystem(window.renderer, window.satMesh);
+    window.satsimScheduleMaterialScan?.(); // new craft root must be CSM-patched
     
     // Reinitialize thrusters
     import('./thrusterSetup.js').then(initializeThrusters => {
@@ -105,6 +104,7 @@ modelFileInput.addEventListener('change', (event) => {
         window.createThrusterVisual
       ).then(newThrusters => {
         window.thrusters = newThrusters;
+        window.satsimScheduleMaterialScan?.(); // new nozzle materials must be CSM-patched
       });
     });
   });

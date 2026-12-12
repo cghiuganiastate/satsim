@@ -70,6 +70,7 @@ Select **Customize Controls** in the simulator to change or reset movement bindi
 | Backtick + H | Toggle collision and hull visualization |
 | Backtick + B | Toggle docking-zone boxes |
 | Backtick + V | Toggle spotlight guides |
+| Backtick + \\ | Toggle the orientation gizmos (spacecraft, docking ports, world origin) |
 | Backtick + X | Toggle distance information |
 | Backtick + Z | Cycle the docking zone shown in the HUD |
 

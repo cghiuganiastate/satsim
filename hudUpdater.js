@@ -43,7 +43,8 @@ const uiElements = {
   dockDistance: null,
   angularDiff: null,
   dockingSpeed: null,
-  dockingAngularSpeed: null
+  dockingAngularSpeed: null,
+  pausedOverlay: null
 };
 
 // Initialize UI element references
@@ -89,6 +90,7 @@ export function initializeUI() {
   ['x-pos', 'x-neg', 'y-pos', 'y-neg', 'z-pos', 'z-neg'].forEach(id => {
     uiElements.distElements[id] = document.getElementById(`dist-${id}`);
   });
+  uiElements.pausedOverlay = document.getElementById('paused-overlay');
 }
 
 /**
@@ -208,21 +210,23 @@ function updateUnifiedHUD(satBody, isPaused, cameraSystem, fineControlMode, isDo
     updateNavballTravel(v, worldToBody);
   }
   
-  // Update status info
+  // Update status info (guarded: these only change on mode flips)
   if (uiElements.statusInfo) {
-    uiElements.statusInfo.textContent = isPaused ? 'PAUSED' : 'RUNNING';
-    uiElements.statusInfo.dataset.state = isPaused ? 'paused' : 'running';
+    const statusText = isPaused ? 'PAUSED' : 'RUNNING';
+    if (uiElements.statusInfo.textContent !== statusText) uiElements.statusInfo.textContent = statusText;
+    const statusState = isPaused ? 'paused' : 'running';
+    if (uiElements.statusInfo.dataset.state !== statusState) uiElements.statusInfo.dataset.state = statusState;
   }
   
   // Update camera mode info
-  if (uiElements.cameraModeInfo) {
+  if (uiElements.cameraModeInfo && uiElements.cameraModeInfo.textContent !== cameraModeText) {
     uiElements.cameraModeInfo.textContent = cameraModeText;
   }
   
   // Update fine control info
   if (uiElements.fineControlInfo) {
-    uiElements.fineControlInfo.textContent = fineControlText;
-    uiElements.fineControlInfo.style.color = fineControlColor;
+    if (uiElements.fineControlInfo.textContent !== fineControlText) uiElements.fineControlInfo.textContent = fineControlText;
+    if (uiElements.fineControlInfo.style.color !== fineControlColor) uiElements.fineControlInfo.style.color = fineControlColor;
   }
 }
 
@@ -259,23 +263,44 @@ function updateNavballTravel(velocity, worldToBody) {
  * @param {number} maxFuelMass - Maximum fuel capacity
  * @param {number} dryMass - Dry mass of the spacecraft
  */
+// Change-guards: at HUD rate these DOM writes are wasted unless a value moved.
+const fuelCache = { percent: '', width: '', dry: '', fuel: '', total: '', bucket: -1 };
+
 function updateFuelGauge(fuelMass, maxFuelMass, dryMass) {
   if (!uiElements.fuelPercent) return;
   
   const fuelPercent = Math.max(0, (fuelMass / maxFuelMass) * 100);
-  uiElements.fuelPercent.textContent = fuelPercent.toFixed(1);
-  uiElements.fuelBar.style.width = fuelPercent + '%';
-  uiElements.dryMass.textContent = dryMass.toFixed(1);
-  uiElements.fuelMass.textContent = fuelMass.toFixed(1);
-  uiElements.totalMass.textContent = (dryMass + fuelMass).toFixed(1);
+  const percentText = fuelPercent.toFixed(1);
+  if (fuelCache.percent !== percentText) {
+    fuelCache.percent = percentText;
+    uiElements.fuelPercent.textContent = percentText;
+  }
+  const widthText = fuelPercent + '%';
+  if (fuelCache.width !== widthText) {
+    fuelCache.width = widthText;
+    uiElements.fuelBar.style.width = widthText;
+  }
+  const dryText = dryMass.toFixed(1);
+  if (fuelCache.dry !== dryText) {
+    fuelCache.dry = dryText;
+    uiElements.dryMass.textContent = dryText;
+  }
+  const fuelText = fuelMass.toFixed(1);
+  if (fuelCache.fuel !== fuelText) {
+    fuelCache.fuel = fuelText;
+    uiElements.fuelMass.textContent = fuelText;
+  }
+  const totalText = (dryMass + fuelMass).toFixed(1);
+  if (fuelCache.total !== totalText) {
+    fuelCache.total = totalText;
+    uiElements.totalMass.textContent = totalText;
+  }
   
-  // Change fuel bar color based on fuel level
-  if (fuelPercent > 50) {
-    uiElements.fuelBar.style.backgroundColor = '#68d7bd';
-  } else if (fuelPercent > 25) {
-    uiElements.fuelBar.style.backgroundColor = '#ffd691';
-  } else {
-    uiElements.fuelBar.style.backgroundColor = '#ff898a';
+  // Change fuel bar color based on fuel level (bucketed; only writes on a flip)
+  const bucket = fuelPercent > 50 ? 0 : fuelPercent > 25 ? 1 : 2;
+  if (fuelCache.bucket !== bucket) {
+    fuelCache.bucket = bucket;
+    uiElements.fuelBar.style.backgroundColor = ['#68d7bd', '#ffd691', '#ff898a'][bucket];
   }
 }
 
@@ -283,6 +308,80 @@ function updateFuelGauge(fuelMass, maxFuelMass, dryMass) {
  * Updates the attitude control status display.
  * @param {object} attitudeControl - The attitude control system object
  */
+// Persistent rows for the reaction-wheel / CMG lists: the old version rebuilt
+// the whole list via innerHTML on every HUD update (allocating elements and
+// reparsing markup each frame). Rows are created once per wheel/CMG and only
+// mutated afterwards (bar width, color, value text).
+const wheelRows = new Map();
+const cmgRows = new Map();
+
+function buildWheelRow(name) {
+  const row = document.createElement('div');
+  row.className = 'wheel-momentum';
+  const label = document.createElement('span');
+  label.textContent = name;
+  const container = document.createElement('div');
+  container.className = 'momentum-bar-container';
+  container.setAttribute('aria-hidden', 'true');
+  const bar = document.createElement('div');
+  bar.className = 'momentum-bar';
+  container.appendChild(bar);
+  const value = document.createElement('span');
+  value.className = 'wheel-momentum-value';
+  row.append(label, container, value);
+  return { row, bar, value };
+}
+
+function buildCmgRow(name) {
+  const row = document.createElement('div');
+  row.style.fontSize = '9px';
+  row.style.marginTop = '2px';
+  const title = document.createElement('div');
+  const container = document.createElement('div');
+  container.className = 'momentum-bar-container';
+  const bar = document.createElement('div');
+  bar.className = 'momentum-bar';
+  container.appendChild(bar);
+  const momentum = document.createElement('div');
+  momentum.style.fontSize = '8px';
+  momentum.style.marginTop = '1px';
+  row.append(title, container, momentum);
+  return { row, title, bar, momentum };
+}
+
+const momentumColor = pct => Math.abs(pct) > 80 ? '#f00' : Math.abs(pct) > 50 ? '#ff0' : '#0f0';
+
+// Create missing rows, mutate the existing ones, and drop rows whose
+// wheel/CMG vanished (e.g. after a system re-initialization).
+function syncStatusRows(list, map, items, isCmg) {
+  const seen = new Set();
+  for (const item of items) {
+    seen.add(item.name);
+    let row = map.get(item.name);
+    if (!row) {
+      row = isCmg ? buildCmgRow(item.name) : buildWheelRow(item.name);
+      map.set(item.name, row);
+      list.appendChild(row.row);
+    }
+    if (isCmg) {
+      row.title.textContent = `${item.name}: ${item.percentage}%`;
+      row.bar.style.width = `${item.percentage}%`;
+      row.bar.style.backgroundColor = momentumColor(item.percentage);
+      row.momentum.textContent = `H: X:${item.momentumX?.toFixed(1) || 0} Y:${item.momentumY?.toFixed(1) || 0} Z:${item.momentumZ?.toFixed(1) || 0}`;
+    } else {
+      row.bar.style.width = `${Math.abs(item.percentage)}%`;
+      row.bar.style.backgroundColor = momentumColor(item.percentage);
+      row.value.textContent = `${item.percentage}%`;
+    }
+  }
+  for (const [name, row] of map) {
+    if (!seen.has(name)) {
+      row.row.remove();
+      map.delete(name);
+    }
+  }
+}
+
 function updateAttitudeControlStatus(attitudeControl) {
   if (!attitudeControl || !attitudeControl.loaded) return;
   
@@ -292,57 +391,14 @@ function updateAttitudeControlStatus(attitudeControl) {
   if (status.mode === 'reactionwheels' && status.reactionWheels) {
     uiElements.reactionWheelStatus.style.display = 'block';
     uiElements.cmgStatus.style.display = 'none';
-    
-    uiElements.rwList.innerHTML = '';
-    
-    status.reactionWheels.forEach(wheel => {
-      const wheelDiv = document.createElement('div');
-      wheelDiv.className = 'wheel-momentum';
-      
-      const color = Math.abs(wheel.percentage) > 80 ? '#f00' : 
-                   Math.abs(wheel.percentage) > 50 ? '#ff0' : '#0f0';
-      
-      wheelDiv.innerHTML = `
-        <span></span>
-        <div class="momentum-bar-container" aria-hidden="true">
-          <div class="momentum-bar" style="width: ${Math.abs(wheel.percentage)}%; background-color: ${color}"></div>
-        </div>
-        <span class="wheel-momentum-value"></span>
-      `;
-      wheelDiv.firstElementChild.textContent = wheel.name;
-      wheelDiv.lastElementChild.textContent = `${wheel.percentage}%`;
-      
-      uiElements.rwList.appendChild(wheelDiv);
-    });
+    syncStatusRows(uiElements.rwList, wheelRows, status.reactionWheels, false);
   }
   
   // Update CMG status
   if (status.mode === 'cmgs' && status.cmgs) {
     uiElements.reactionWheelStatus.style.display = 'none';
     uiElements.cmgStatus.style.display = 'block';
-    
-    uiElements.cmgList.innerHTML = '';
-    
-    status.cmgs.forEach(cmg => {
-      const cmgDiv = document.createElement('div');
-      cmgDiv.style.fontSize = '9px';
-      cmgDiv.style.marginTop = '2px';
-      
-      const color = cmg.percentage > 80 ? '#f00' : 
-                   cmg.percentage > 50 ? '#ff0' : '#0f0';
-      
-      cmgDiv.innerHTML = `
-        <div>${cmg.name}: ${cmg.percentage}%</div>
-        <div class="momentum-bar-container">
-          <div class="momentum-bar" style="width: ${cmg.percentage}%; background-color: ${color}"></div>
-        </div>
-        <div style="font-size: 8px; margin-top: 1px;">
-          H: X:${cmg.momentumX?.toFixed(1) || 0} Y:${cmg.momentumY?.toFixed(1) || 0} Z:${cmg.momentumZ?.toFixed(1) || 0}
-        </div>
-      `;
-      
-      uiElements.cmgList.appendChild(cmgDiv);
-    });
+    syncStatusRows(uiElements.cmgList, cmgRows, status.cmgs, true);
   }
 }
 
@@ -398,6 +454,25 @@ const distanceAxes = [
   ['z-neg', new THREE.Vector3(0, 0, -1)]
 ];
 
+// Bakes a mesh's triangles into one world-space Float32Array (xyz per vertex).
+// The distance targets (station, Dream Chaser, ports, SC2) are static, so the
+// per-vertex matrixWorld multiply the scan used to redo at every sample now
+// happens exactly once per target change instead.
+function bakeWorldTriangles(mesh) {
+  const positions = mesh.geometry.getAttribute('position');
+  const indices = mesh.geometry.getIndex();
+  const count = indices ? indices.count : positions.count;
+  const soup = new Float32Array(count * 3);
+  const v = new THREE.Vector3();
+  for (let i = 0; i < count; i++) {
+    v.fromBufferAttribute(positions, indices ? indices.getX(i) : i).applyMatrix4(mesh.matrixWorld);
+    soup[i * 3] = v.x;
+    soup[i * 3 + 1] = v.y;
+    soup[i * 3 + 2] = v.z;
+  }
+  return { soup, count };
+}
+
 function nearestSurfaceDistance(origin, targets, maxDistance) {
   let nearestSquared = maxDistance * maxDistance;
   const closestPoint = new THREE.Vector3();
@@ -410,16 +485,14 @@ function nearestSurfaceDistance(origin, targets, maxDistance) {
     boundsDistance: target.bounds.clampPoint(origin, closestPoint).distanceToSquared(origin)
   })).sort((a, b) => a.boundsDistance - b.boundsDistance);
 
-  for (const { mesh, boundsDistance } of candidates) {
+  for (const { verts, boundsDistance } of candidates) {
     if (boundsDistance >= nearestSquared) break;
-    const { geometry, matrixWorld } = mesh;
-    const positions = geometry.getAttribute('position');
-    const indices = geometry.getIndex();
-    const count = indices ? indices.count : positions.count;
+    const { soup, count } = verts;
     for (let i = 0; i + 2 < count; i += 3) {
-      triangle.a.fromBufferAttribute(positions, indices ? indices.getX(i) : i).applyMatrix4(matrixWorld);
-      triangle.b.fromBufferAttribute(positions, indices ? indices.getX(i + 1) : i + 1).applyMatrix4(matrixWorld);
-      triangle.c.fromBufferAttribute(positions, indices ? indices.getX(i + 2) : i + 2).applyMatrix4(matrixWorld);
+      const o = i * 3;
+      triangle.a.set(soup[o], soup[o + 1], soup[o + 2]);
+      triangle.b.set(soup[o + 3], soup[o + 4], soup[o + 5]);
+      triangle.c.set(soup[o + 6], soup[o + 7], soup[o + 8]);
       triangle.closestPointToPoint(origin, closestPoint);
       const distanceSquared = closestPoint.distanceToSquared(origin);
       if (distanceSquared < nearestSquared) nearestSquared = distanceSquared;
@@ -449,7 +522,8 @@ function calculateDistancesToWalls(roots, satMesh, raycaster, maxDistance) {
         if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
         distanceTargets.push({
           mesh,
-          bounds: mesh.geometry.boundingBox.clone().applyMatrix4(mesh.matrixWorld)
+          bounds: mesh.geometry.boundingBox.clone().applyMatrix4(mesh.matrixWorld),
+          verts: bakeWorldTriangles(mesh)
         });
       });
     }
@@ -471,12 +545,14 @@ function calculateDistancesToWalls(roots, satMesh, raycaster, maxDistance) {
   }
 }
 
-// Toggle paused overlay visibility
+// Toggle paused overlay visibility (cached element + change guard: this runs
+// from the HUD update and used to touch style.display every frame)
+let pausedOverlayShown = null;
 function togglePausedOverlay(isPaused) {
-  const overlay = document.getElementById('paused-overlay');
-  if (overlay) {
-    overlay.style.display = isPaused ? 'flex' : 'none';
-  }
+  const overlay = uiElements.pausedOverlay;
+  if (!overlay || pausedOverlayShown === isPaused) return;
+  pausedOverlayShown = isPaused;
+  overlay.style.display = isPaused ? 'flex' : 'none';
 }
 
 // Export a single function to toggle UI visibility

@@ -8,6 +8,9 @@ export class LampManager {
     this.lights = [];
     this.lampHelpers = [];
     this.lampLenses = [];
+    // Per-light configured intensity, parallel to this.lights. Kept separate
+    // so toggling can restore the configured value (see setLampsVisible).
+    this.baseIntensities = [];
     this.lampsVisible = true;
     this.helpersVisible = false;
     this.centerOfMassOffset = {x: 0, y: 0, z: 0};
@@ -113,12 +116,28 @@ export class LampManager {
     this.scene.add(helper);
 
     // Store references
+    const baseIntensity = parseFloat(config.intensity) || 1;
     this.lamps.push(config);
     this.lights.push(light);
     this.lampHelpers.push(helper);
+    this.baseIntensities.push(baseIntensity);
     const lens = this.spacecraftMesh.getObjectByName(`${config.id}-lens`)?.material;
     this.lampLenses.push(lens);
-    light.visible = this.lampsVisible;
+    // The light is NEVER hidden via light.visible. Invisible lights drop out
+    // of WebGLLights' collection, so flipping visible changes the lights hash
+    // (6 spotlights <-> 0) and bumps its state version; on the next frame
+    // three.js then re-evaluates the shader program of EVERY material in the
+    // scene — and synchronously compiles any light-state variant it has not
+    // cached yet. With the CSM-inflated lighting shader that compilation is a
+    // large, obvious stall exactly whenever the lamps are toggled. Driving the
+    // lamp with intensity instead is a plain uniform write that the renderer's
+    // shader cache completely ignores, so toggling costs nothing.
+    light.visible = true;
+    light.intensity = this.lampsVisible ? baseIntensity : 0;
+    // A 0-intensity lamp with castShadow would still run a shadow pass every
+    // frame; freeze its (irrelevant) shadow map instead, mirroring the GPU
+    // savings of the old visible=false approach without touching the hash.
+    if (light.castShadow) light.shadow.autoUpdate = this.lampsVisible;
     if (lens?.emissive) lens.emissiveIntensity = this.lampsVisible ? 1.4 : 0;
 
     return light;
@@ -130,7 +149,14 @@ export class LampManager {
 
   setLampsVisible(visible) {
     this.lampsVisible = visible;
-    this.lights.forEach(light => light.visible = visible);
+    // Intensity-based toggle (see createLamp for why NOT light.visible):
+    // intensity is not part of WebGLLights' hash, so the lights state version
+    // never changes and no material's shader program is touched on toggle.
+    this.lights.forEach((light, index) => {
+      light.intensity = visible ? (this.baseIntensities[index] ?? light.intensity) : 0;
+      // Resume shadow-map updates only when the lamp actually shines.
+      if (light.castShadow) light.shadow.autoUpdate = visible;
+    });
     this.lampLenses.forEach(lens => {
       if (lens?.emissive) lens.emissiveIntensity = visible ? 1.4 : 0;
     });
@@ -199,7 +225,10 @@ export class LampManager {
   setLampIntensity(lampId, intensity) {
     const lampIndex = this.lamps.findIndex(lamp => lamp.id === lampId);
     if (lampIndex !== -1 && this.lights[lampIndex]) {
-      this.lights[lampIndex].intensity = intensity;
+      // Remember the value so setLampsVisible restores the edited brightness,
+      // not whatever the lamp happened to be showing when it was dimmed.
+      this.baseIntensities[lampIndex] = intensity;
+      if (this.lampsVisible) this.lights[lampIndex].intensity = intensity;
       return true;
     }
     return false;
@@ -220,5 +249,6 @@ export class LampManager {
     this.lights = [];
     this.lampHelpers = [];
     this.lampLenses = [];
+    this.baseIntensities = [];
   }
 }

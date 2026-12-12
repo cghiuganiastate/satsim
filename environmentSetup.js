@@ -6,6 +6,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+// CSM addon (same three version as the importmap). Injects the cascade
+// sampling shader into materials via setupMaterial() and globally patches the
+// lighting shader chunks on construction.
+import { CSM } from 'three/addons/csm/CSM.js';
+import { SUN_DIR } from './terraEtLuna.js';
 
 const MODEL_PATH = new URL('./assets/gateway/gateway-core-optimized.glb', import.meta.url);
 
@@ -37,34 +42,114 @@ export function loadSpaceStation(scene, onLoaded) {
   });
 }
 
-// Add the lighting rig: low ambient, key directional light with high-quality
-// shadows, and a soft fill light. Also adds a small world-axes helper.
-export function setupLighting(scene, shadowMapSize = 2048) {
-  // Reduced ambient light intensity to make shadows appear darker in shadowed areas
-  scene.add(new THREE.AmbientLight(0x111111));
+// The environment has exactly one light: the sun, rendered with CASCADED
+// SHADOW MAPS (three.js CSM addon). Three 2048² depth cascades split the
+// ACTIVE CAMERA's frustum at hand-tuned view depths (1.5 m / 15 m / maxFar):
+//   • near cascades hug the camera, so the spacecraft self-shadows at
+//     millimetre-level texel sizes at any distance from Gateway;
+//   • the far cascade keeps the Gateway zone shadowed wherever you fly —
+//     the old single craft-centered 40 m window lost the station entirely
+//     once you flew ~20 m from it.
+// Every cascade light shares SUN_DIR, so the sun ANGLE never changes — only
+// the shadow windows travel (texel-snapped each frame to avoid shimmer).
+// No ambient, no fill — deep black shadows are correct in space. Also adds a
+// small world-axes helper (not a light).
+// Returns a controller: { update(camera), applyToMaterials(root), csm, ready }.
+export function setupLighting(scene, {
+  cascades = 3,
+  shadowMapSize = 2048,
+  maxFar = 90,            // shadows exist for view depths up to this (m)
+  sunIntensity = 3,       // per-cascade intensity; each fragment samples exactly one
+  normalBias = 0.001,     // same acne tuning as the old single-window sun
+  splitDepths = [1.5, 15] // view-depth (m) break points; last cascade -> maxFar
+} = {}) {
+  let csm = null;
+  const patchedMaterials = new WeakSet();
+  let projectionKey = '';
 
-  // Use the shadow resolution selected by the simulator's graphics mode.
-  const dirLight = new THREE.DirectionalLight(0xffffff, 2.5);
-  // Keep the sun angle while placing Dream Chaser in front of its shadow camera.
-  dirLight.position.set(-30, -6, -3);
-  dirLight.castShadow = true;
-  dirLight.shadow.mapSize.set(shadowMapSize, shadowMapSize);
-  dirLight.shadow.camera.near = 0.5;
-  dirLight.shadow.camera.far = 100;
-  dirLight.shadow.camera.left = -20;
-  dirLight.shadow.camera.right = 20;
-  dirLight.shadow.camera.top = 20;
-  dirLight.shadow.camera.bottom = -20;
-  dirLight.shadow.normalBias = 0.001;
-  dirLight.shadow.radius = 4;
-  scene.add(dirLight);
+  function createCsm(camera) {
+    const inst = new CSM({
+      camera,
+      parent: scene,
+      cascades,
+      maxFar,
+      mode: 'custom',
+      customSplitsCallback: (amount, near, far, target) => {
+        // CSM's built-in schemes push NORMALIZED break fractions ending at
+        // exactly 1; ours map the hand-tuned metre depths onto the same form.
+        let prev = 0;
+        for (let i = 0; i < amount; i++) {
+          const d = i === amount - 1 ? far
+            : Math.min(Math.max(splitDepths[i] ?? far, prev + (far - near) * 0.01), far);
+          prev = d;
+          target.push(d / far);
+        }
+        target[amount - 1] = 1;
+      },
+      shadowMapSize,
+      shadowBias: 0.000001,
+      // CSM's lightDirection is the direction photons travel (sun -> scene);
+      // the old rig placed the light at SUN_DIR * 50 aiming at the focus
+      // point, which is the same propagation direction.
+      lightDirection: SUN_DIR.clone().negate(),
+      lightIntensity: sunIntensity,
+      lightNear: 0.5,
+      lightFar: 400,
+      lightMargin: 60,
+    });
+    // The old sun killed shadow acne with shadow.normalBias (not depth bias);
+    // give every cascade light the same treatment.
+    inst.lights.forEach(light => { light.shadow.normalBias = normalBias; });
+    return inst;
+  }
 
-  // Secondary fill light for subtle shadow gradients
-  const fillLight = new THREE.DirectionalLight(0x334466, 0.15);
-  fillLight.position.set(5, 1, 2);
-  scene.add(fillLight);
+  // Call once per frame with the active camera. CameraSystem reuses ONE
+  // camera object for orbit/selfie/first-person modes, so identity rarely
+  // flips — but FOV/near/far change per mode and the cascades must re-split.
+  function update(camera) {
+    if (!csm) csm = createCsm(camera);
+    if (csm.camera !== camera) {
+      csm.camera = camera;
+      projectionKey = '';
+    }
+    const key = `${camera.fov}|${camera.aspect}|${camera.near}|${camera.far}`;
+    if (key !== projectionKey) {
+      projectionKey = key;
+      csm.updateFrustums();
+    }
+    camera.updateMatrixWorld(); // CSM.update() reads camera.matrixWorld
+    csm.update();
+  }
 
-  scene.add(new THREE.AxesHelper(5));
+  // CSM shades materials through shader code injected by setupMaterial()
+  // (USE_CSM defines + cascade-break uniforms). Models load asynchronously
+  // from several modules, so the sim calls this every frame; the WeakSet
+  // makes repeat calls nearly free. needsUpdate covers materials the sky
+  // warm-up pass may have compiled before the first cascade existed.
+  function applyToMaterials(root) {
+    if (!csm) return;
+    root.traverse(obj => {
+      const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const material of materials) {
+        if (!material?.isMeshStandardMaterial || patchedMaterials.has(material)) continue;
+        csm.setupMaterial(material);
+        material.needsUpdate = true;
+        patchedMaterials.add(material);
+      }
+    });
+  }
+
+  // World-origin orientation gizmo — hidden by default (` + \ toggles all gizmos)
+  const worldAxes = new THREE.AxesHelper(5);
+  worldAxes.visible = false;
+  scene.add(worldAxes);
+  return {
+    update,
+    applyToMaterials,
+    setWorldAxesVisible(visible) { worldAxes.visible = visible; return visible; },
+    get csm() { return csm; },
+    get ready() { return !!csm; }
+  };
 }
 
 // Add the eye-chart target plane to the scene (loaded from 'eyechart.png').

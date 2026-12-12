@@ -37,20 +37,20 @@
         "id": "docking_left",
         "position": { "x": -0.18, "y": 0, "z": 0.45 },
         "rotation": { "x": 3.14159265, "y": 0, "z": 0 },
-        "intensity": 32,
+        "intensity": 10,
         "angle": 0.52,
         "color": "#fff5dc",
-        "distance": 12,
+        "distance": 20,
         "penumbra": 0.45
       },
       {
         "id": "docking_right",
         "position": { "x": 0.18, "y": 0, "z": 0.45 },
         "rotation": { "x": 3.14159265, "y": 0, "z": 0 },
-        "intensity": 32,
+        "intensity": 10,
         "angle": 0.52,
         "color": "#fff5dc",
-        "distance": 12,
+        "distance": 20,
         "penumbra": 0.45
       },
       {

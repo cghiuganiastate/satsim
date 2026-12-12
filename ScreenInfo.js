@@ -7,10 +7,11 @@ export class ScreenInfo {
       ['Flight instruments', 'flight-info-section', true, 'attitude-info-section'],
       ['Navball', 'navball-panel'],
       ['Fuel & mass', 'fuel-info-section'],
+      ['Docking target', 'docking-info-section'],
+      ['Mission clock', 'clock-display'],
       ['Controls', 'controls'],
       ['Thrusters', 'thruster-menu'],
       ['Autopilot', 'controller-panel'],
-      ['Collision status', 'hull-info', false],
       ['Wall distances', 'distance-info', false]
     ].map(([label, id, enabled = true, ...relatedIds]) => ({ id, label, enabled, panelIds: [id, ...relatedIds] }));
 
@@ -63,10 +64,16 @@ export class ScreenInfo {
     document.addEventListener('pointerdown', event => {
       if (!menu.contains(event.target) && !toolbar.contains(event.target)) setOpen(false);
     });
-    // UI keyboard interaction must not fire spacecraft flight shortcuts.
+    // UI keyboard interaction must not fire spacecraft flight shortcuts while
+    // the menu is being used. But when the menu is closed (e.g. focus parked
+    // on the Screen Info button after Escape), only the keys this UI actually
+    // uses are swallowed — backtick flight shortcuts must still reach the
+    // simulation, or all of them appear dead until the user clicks away.
     const handleKeys = event => {
-      if (event.key === 'Escape') { setOpen(false); menuButton.focus(); }
-      event.stopPropagation();
+      if (event.key === 'Escape') { setOpen(false); menuButton.focus(); return; }
+      if (!menu.hidden || event.key === ' ' || event.key === 'Enter' || event.key === 'Tab') {
+        event.stopPropagation();
+      }
     };
     toolbar.addEventListener('keydown', handleKeys);
     menu.addEventListener('keydown', handleKeys);

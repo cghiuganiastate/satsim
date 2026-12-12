@@ -195,11 +195,6 @@
     @media (min-width: 1320px) {
       .launch-secondary .file-upload-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     }
-    .launch-graphics { display: flex; align-items: flex-start; gap: 8px; margin-top: 13px; cursor: pointer; }
-    .launch-graphics input { flex: none; margin: 3px 0 0; accent-color: var(--launch-accent); }
-    .launch-graphics strong { display: block; font-size: 12px; }
-    .launch-graphics small { color: var(--launch-muted); }
-
     @media (max-width: 840px) {
       .launch-layout { grid-template-columns: minmax(0, 1fr); }
       .launch-hero {
@@ -221,7 +216,7 @@
       .launch-setup { padding: 18px; }
       .launch-editor { display: flex; justify-content: space-between; }
       .file-upload-grid { grid-template-columns: 1fr; gap: 12px; }
-      .launch-nav a, .launch-graphics { min-height: 44px; display: flex; align-items: center; }
+      .launch-nav a { min-height: 44px; display: flex; align-items: center; }
     }
     @media (max-width: 420px) {
       .launch-hero { padding: 18px; }
@@ -653,6 +648,23 @@
       51%, 100% { opacity: 0.3; }
     }
     
+    /* Debug FPS counter (Backtick + =). Sits above every other HUD element. */
+    #fps-counter {
+      position: fixed;
+      top: var(--hud-edge);
+      right: var(--hud-edge);
+      z-index: 1100;
+      padding: 3px 8px;
+      background: rgba(0, 0, 0, 0.75);
+      border: 1px solid var(--hud-border);
+      border-radius: 4px;
+      color: var(--hud-accent);
+      font: 600 12px ui-monospace, monospace;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+
     /* Paused Overlay Styles */
     #paused-overlay {
       position: fixed;
@@ -787,10 +799,6 @@
           </div>
         </section>
 
-        <label class="launch-graphics" for="ssao-enabled">
-          <input type="checkbox" id="ssao-enabled">
-          <span><strong>Ambient shadows (SSAO)</strong><small>Adds depth to the scene and can reduce performance on older hardware.</small></span>
-        </label>
         <div class="launch-actions">
           <button id="start-simulation-button" class="launch-button primary" type="button">Start Simulation <span class="launch-arrow" aria-hidden="true">→</span></button>
           <button id="use-defaults-button" class="launch-button" type="button" title="Clear uploaded files and use the training scenario">Use Defaults</button>
@@ -809,6 +817,7 @@
   <!-- Simulation UI (Initially Hidden) -->
   <div id="simulation-container" style="display: none;">
     <div id="clock-display">0:00:00.000</div>
+    <div id="fps-counter" style="display: none;">-- FPS</div>
     <div id="left-info-panels">
       <section id="docking-info-section" class="hud-card" aria-label="Docking information">
         <div class="hud-summary">
@@ -953,11 +962,6 @@
           <div><dt>Z+</dt><dd id="dist-z-pos">--</dd></div><div><dt>Z−</dt><dd id="dist-z-neg">--</dd></div>
         </dl>
       </section>
-      <div id="hull-info" class="hud-card screen-info-hidden">
-        <div class="hud-summary"><strong>Collision status</strong></div>
-        <div id="hull-status" class="hud-settings">Loading collision geometry...</div>
-        <div id="hull-count">Hull Count: 0</div>
-      </div>
     </div>
     <details id="navball-panel" class="navball" open>
       <summary>Navball <span class="navball-frame" title="The teal equator is the simulator’s world X–Z plane. +Y and −Y are its poles.">World X–Z</span></summary>
@@ -1036,18 +1040,18 @@
       "./CameraSystem.js": "./CameraSystem.js?v=startup-1",
       "./controller.js": "./controller.js?v=demo-replay",
       "./demoAutopilot.js": "./demoAutopilot.js?v=docked-dream-chaser",
-      "./ScreenInfo.js": "./ScreenInfo.js?v=world-navball",
+      "./ScreenInfo.js": "./ScreenInfo.js?v=hideable-clock",
       "./hudUpdater.js": "./hudUpdater.js?v=world-navball",
       "./soundManager.js": "./soundManager.js?v=idle-audio",
       "./trainingModels.js": "./trainingModels.js?v=axis-colors",
       "./thrusterEffects.js": "./thrusterEffects.js?v=solid-cones",
-      "./spacecraftManager.js": "./spacecraftManager.js?v=startup-1",
-      "./environmentSetup.js": "./environmentSetup.js?v=optimized-gateway",
+      "./spacecraftManager.js": "./spacecraftManager.js?v=gizmo-toggle",
+      "./environmentSetup.js": "./environmentSetup.js?v=gizmo-toggle",
       "./inspectionVehicle.js": "./inspectionVehicle.js?v=fuselage-markings",
       "./configLoader.js": "./configLoader.js?v=editor-roundtrip",
       "./convexHullCollision.js": "./convexHullCollision.js?v=startup-1",
-      "./hullManager.js": "./hullManager.js?v=flight-demo",
-      "./dockingManager.js": "./dockingManager.js?v=startup-1",
+      "./hullManager.js": "./hullManager.js?v=hull-console-status",
+      "./dockingManager.js": "./dockingManager.js?v=gizmo-toggle",
       "./lampManager.js": "./lampManager.js?v=startup-1"
     }
   }
@@ -1344,7 +1348,7 @@
     });
     
     const launchStatus = document.getElementById('launch-status');
-    const simulationModule = './simulation.js?v=docked-dream-chaser-original-sky';
+    const simulationModule = './simulation.js?v=csm-sun';
     window.addEventListener('load', () => {
       if (startSimulationButton.disabled) return;
       const preload = document.createElement('link');
@@ -1364,7 +1368,6 @@
       launchStatus.hidden = false;
       launchStatus.textContent = 'Loading the simulator…';
       window.uploadedFiles = uploadedFiles;
-      window.graphicsSettings = { ssaoEnabled: document.getElementById('ssao-enabled').checked };
 
       try {
         const { startSimulation } = await import(simulationModule);

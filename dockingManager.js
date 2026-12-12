@@ -26,6 +26,8 @@ export class DockingManager {
     this.dockingZones = [];
     this.dockingBoxVisuals = [];
     this.dockingBoxesVisible = false;
+    this.dockingAxes = [];
+    this.dockingAxesVisible = false;
     this.selectedDockingZoneIndex = 0;
 
     // Second spacecraft state
@@ -212,7 +214,9 @@ export class DockingManager {
         const axes = new THREE.AxesHelper(2);
         axes.position.copy(pos);
         axes.quaternion.copy(quatThree);
+        axes.visible = this.dockingAxesVisible;
         this.scene.add(axes);
+        this.dockingAxes.push(axes);
       }
 
       this.secondSpacecraftLoaded = true;
@@ -315,6 +319,19 @@ export class DockingManager {
     this.dockingBoxesVisible = visible;
     for (const mesh of this.dockingBoxVisuals) {
       mesh.visible = visible;
+    }
+    return visible;
+  }
+
+  // Toggle the orientation axes gizmos at the docking approaches (` + \)
+  toggleDockingAxes() {
+    return this.setDockingAxesVisible(!this.dockingAxesVisible);
+  }
+
+  setDockingAxesVisible(visible) {
+    this.dockingAxesVisible = visible;
+    for (const axes of this.dockingAxes) {
+      axes.visible = visible;
     }
     return visible;
   }

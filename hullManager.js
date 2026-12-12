@@ -41,14 +41,12 @@ export function loadConvexHulls(CONVEX_HULLS_PATH, scene, world) {
         }
       });
       
-      // Update hull info display
-      document.getElementById('hull-status').textContent = 'Hulls Loaded';
-      document.getElementById('hull-count').textContent = `Hull Count: ${hullBodies.length}`;
+      // Hull load status is reported to the console only (no UI display)
+      console.log(`Hulls Loaded: ${hullBodies.length}`);
       return hullBodies.length > 0;
     })
     .catch(error => {
       console.error('Error loading convex hulls:', error);
-      document.getElementById('hull-status').textContent = 'Error Loading Hulls';
       return false;
     });
 }
@@ -179,6 +177,6 @@ export function toggleHullVisibility() {
     mesh.visible = showHulls;
   });
   
-  document.getElementById('hull-status').textContent = showHulls ? 'Hulls Visible' : 'Hulls Hidden';
+  console.log(`Hull visibility: ${showHulls ? 'visible' : 'hidden'}`);
   return showHulls;
 }

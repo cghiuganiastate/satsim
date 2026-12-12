@@ -10,7 +10,7 @@ import { CamerasTab } from './cameras-tab.js?v=editor-roundtrip';
 import { AttitudeTab } from './attitude-tab.js?v=editor-roundtrip';
 import { LightsTab } from './lights-tab.js?v=editor-roundtrip';
 import { importEditorConfiguration, exportEditorConfiguration } from './configuration-format.js?v=legacy-component-positions';
-import { createTrainingSpacecraft } from '../trainingModels.js?v=axis-colors';
+import { createTrainingSpacecraft } from '../trainingModels.js?v=no-emissive';
 
 // Global variables
 let scene, camera, renderer, controls;

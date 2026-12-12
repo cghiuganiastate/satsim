@@ -7,7 +7,10 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 export class CameraSystem {
     constructor(renderer, targetObject, cameraConfig) {
         // Initialize camera
-        this.camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        // far = 20000 covers the "Terra et Luna" sky backdrop (star dome
+        // R = 8000 + camera wander). Docking depth precision is governed by
+        // the near plane, not the far plane, so this costs nothing.
+        this.camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 20000);
         this.defaultFov = 75; // Store original FOV
         
         // Camera modes: 0: orbit, 1: selfie stick, 2+: first-person cameras
