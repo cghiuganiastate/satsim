@@ -942,17 +942,19 @@ export function startSimulation() {
 
   async function main(config) {
     initializeUI();
-    screenInfo = new ScreenInfo({ onDistanceChange: visible => {
-      showDistanceInfo = visible;
-      toggleUIVisibility('distance-info', visible);
-    } });
-    // On phones/tablets the HUD cards would sit on top of the touch controls,
-    // so start with a decluttered screen (clock + navball stay). Players can
-    // re-enable any panel from the Screen Info menu; hiding panels never
-    // affects the simulation itself.
     if (mobileControls.isTouchUI) {
-      ['flight-info-section', 'fuel-info-section', 'docking-info-section',
-       'controls', 'thruster-menu', 'controller-panel'].forEach(id => screenInfo.setEnabled(id, false));
+      // The touch layout owns the whole screen: skip the Screen Info toolbar
+      // entirely (it would sit under the roll slider) and hide every HUD
+      // panel — clock, navball, docking readouts, all of it — through the
+      // body.mobile-touch CSS rules. Hiding is display-only; none of the
+      // flight, docking, or autopilot logic depends on these panels.
+      document.body.classList.add('mobile-touch');
+      showDistanceInfo = false;
+    } else {
+      screenInfo = new ScreenInfo({ onDistanceChange: visible => {
+        showDistanceInfo = visible;
+        toggleUIVisibility('distance-info', visible);
+      } });
     }
     
     // Set up event listeners for timed firing controls and torque slider

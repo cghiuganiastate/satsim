@@ -698,6 +698,7 @@
     /* Mobile / touch flight controls (mobileControls.js). The overlay covers
        the viewport but never swallows touches; only its controls do. */
     #mobile-controls {
+      --mobile-slider-w: clamp(50px, 7vw, 64px);
       position: fixed;
       inset: 0;
       z-index: 1100;
@@ -709,99 +710,159 @@
     #mobile-controls[hidden] { display: none; }
     #mobile-actions {
       position: absolute;
-      top: 52px;
-      left: var(--hud-edge);
+      top: calc(var(--hud-edge) + env(safe-area-inset-top, 0px));
+      left: 50%;
+      width: min(38vw, 460px);
       display: grid;
-      grid-template-columns: repeat(2, minmax(88px, auto));
-      gap: 6px;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
       pointer-events: none;
     }
     #mobile-actions button {
       pointer-events: auto;
-      min-height: 40px;
-      padding: 5px 10px;
-      font: 700 11px system-ui, sans-serif;
-      color: var(--hud-text);
-      background: #123449e0;
-      border: 1px solid #397083;
-      border-radius: 6px;
+      min-height: 34px;
+      padding: 3px 2px;
+      font: 700 9px system-ui, sans-serif;
+      color: #f0fbffcc;
+      background: #12344966;
+      border: 1px solid #39708377;
+      border-radius: 5px;
       touch-action: manipulation;
+      overflow: hidden;
     }
-    #mobile-actions button:active { background: #1d4756; }
-    #mobile-actions button:disabled { opacity: 0.55; }
-    .mobile-action-wide { grid-column: 1 / -1; }
-    #mobile-gyro-status {
-      grid-column: 1 / -1;
-      pointer-events: auto;
-      min-height: 22px;
-      padding: 4px 8px;
-      color: var(--hud-accent);
-      background: #081923d9;
-      border: 1px solid #397789;
-      border-radius: 6px;
-      font: 600 10px ui-monospace, monospace;
-      white-space: nowrap;
-    }
-    #mobile-joystick {
+    #mobile-actions button:active { background: #1d475688; }
+    #mobile-roll-slider {
       position: absolute;
+      top: calc(var(--hud-edge) + env(safe-area-inset-top, 0px));
       left: calc(var(--hud-edge) + env(safe-area-inset-left, 0px));
+      width: clamp(160px, 34vw, 340px);
+      height: clamp(40px, 9dvh, 56px);
+      box-sizing: border-box;
+      border-radius: 22px;
+      border: 1px solid #39778966;
+      background:
+        linear-gradient(90deg, #1b4a5d33, transparent 30% 70%, #1b4a5d33),
+        #08192340;
+      box-shadow: inset 0 1px #7fffee22;
+      pointer-events: auto;
+      touch-action: none;
+    }
+    #mobile-roll-line {
+      position: absolute;
+      left: 16px;
+      right: 16px;
+      top: 50%;
+      height: 1px;
+      transform: translateY(-50%);
+      background: #7fffee3d;
+      pointer-events: none;
+    }
+    #mobile-roll-thumb {
+      position: absolute;
+      top: 4px;
+      bottom: 4px;
+      left: calc(50% - 17px);
+      width: 34px;
+      border-radius: 17px;
+      transition: left 0.12s ease-out;
+      background:
+        radial-gradient(circle at 36% 30%, #3f96ad, #143d51 62%, #0a2434 100%);
+      border: 1px solid #5fb3c7;
+      box-shadow: 0 2px 8px #000a, inset 0 1px #b5f4ff55;
+      pointer-events: none;
+    }
+    #mobile-roll-thumb::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 2px;
+      height: 16px;
+      transform: translate(-50%, -50%);
+      background: #9df6e6;
+      border-radius: 1px;
+    }
+    .mobile-roll-label {
+      position: absolute;
+      top: 50%;
+      left: 9px;
+      transform: translateY(-50%);
+      color: var(--hud-accent);
+      font: 700 9px system-ui, sans-serif;
+      pointer-events: none;
+    }
+    .mobile-roll-label-right { left: auto; right: 9px; }
+    #mobile-joystick,
+    #mobile-attitude-stick {
+      position: absolute;
       bottom: calc(var(--hud-edge) + env(safe-area-inset-bottom, 0px));
-      width: clamp(110px, 26dvh, 170px);
+      width: clamp(120px, 29vw, 260px);
       aspect-ratio: 1;
       box-sizing: border-box;
       border-radius: 50%;
-      border: 1px solid #397789;
+      border: 1px solid #39778966;
       background:
-        radial-gradient(circle at 38% 32%, #1b4a5d88, transparent 62%),
-        #081923b3;
-      box-shadow: inset 0 1px #7fffee33;
+        radial-gradient(circle at 38% 32%, #1b4a5d44, transparent 62%),
+        #08192338;
+      box-shadow: inset 0 1px #7fffee22;
       pointer-events: auto;
       touch-action: none;
       overflow: hidden;
     }
-    #mobile-joystick-cross {
+    #mobile-joystick {
+      left: calc(var(--hud-edge) + env(safe-area-inset-left, 0px));
+    }
+    /* Nuts to butts against the forward/backward slider on the right edge. */
+    #mobile-attitude-stick {
+      right: calc(var(--hud-edge) + env(safe-area-inset-right, 0px) + var(--mobile-slider-w));
+    }
+    #mobile-joystick-cross,
+    #mobile-attitude-cross {
       position: absolute;
       inset: 0;
       pointer-events: none;
     }
-    #mobile-joystick-cross span {
+    #mobile-joystick-cross span,
+    #mobile-attitude-cross span {
       position: absolute;
       background: #7fffee2e;
     }
-    #mobile-joystick-cross span:first-child {
+    #mobile-joystick-cross span:first-child,
+    #mobile-attitude-cross span:first-child {
       left: 50%; top: 9%; bottom: 9%; width: 1px;
     }
-    #mobile-joystick-cross span:last-child {
+    #mobile-joystick-cross span:last-child,
+    #mobile-attitude-cross span:last-child {
       top: 50%; left: 9%; right: 9%; height: 1px;
     }
-    #mobile-joystick-knob {
+    #mobile-joystick-knob,
+    #mobile-attitude-knob {
       position: absolute;
       left: 50%;
       top: 50%;
-      width: 44%;
+      width: 42%;
       aspect-ratio: 1;
       border-radius: 50%;
       transform: translate(-50%, -50%);
       background:
-        radial-gradient(circle at 36% 30%, #3f96ad, #143d51 62%, #0a2434 100%);
-      border: 1px solid #5fb3c7;
-      box-shadow: 0 3px 10px #000a, inset 0 1px #b5f4ff55;
+        radial-gradient(circle at 36% 30%, #3f96ad99, #143d5177 62%, #0a243466 100%);
+      border: 1px solid #5fb3c788;
+      box-shadow: 0 3px 10px #000a, inset 0 1px #b5f4ff44;
       pointer-events: none;
     }
     #mobile-throttle {
       position: absolute;
+      top: calc(var(--hud-edge) + env(safe-area-inset-top, 0px));
+      bottom: calc(var(--hud-edge) + env(safe-area-inset-bottom, 0px));
       right: calc(var(--hud-edge) + env(safe-area-inset-right, 0px));
-      top: 50%;
-      transform: translateY(-50%);
-      width: 52px;
-      height: clamp(150px, 34dvh, 250px);
+      width: var(--mobile-slider-w);
       box-sizing: border-box;
-      border-radius: 26px;
-      border: 1px solid #397789;
+      border-radius: 22px;
+      border: 1px solid #39778966;
       background:
-        linear-gradient(180deg, #1b4a5d66, transparent 30% 70%, #1b4a5d66),
-        #081923b3;
-      box-shadow: inset 0 1px #7fffee33;
+        linear-gradient(180deg, #1b4a5d33, transparent 30% 70%, #1b4a5d33),
+        #08192340;
+      box-shadow: inset 0 1px #7fffee22;
       pointer-events: auto;
       touch-action: none;
     }
@@ -853,7 +914,7 @@
     .mobile-throttle-label-bottom { top: auto; bottom: 3px; }
     #mobile-gamepad-toast {
       position: absolute;
-      top: 64px;
+      bottom: calc(var(--hud-edge) + 24px);
       left: 50%;
       transform: translateX(-50%);
       max-width: min(78vw, 420px);
@@ -867,44 +928,16 @@
       overflow-wrap: anywhere;
       pointer-events: none;
     }
-    #mobile-debug-panel {
-      position: absolute;
-      top: 52px;
-      left: var(--hud-edge);
-      right: var(--hud-edge);
-      max-height: calc(100dvh - 130px);
-      box-sizing: border-box;
-      overflow: auto;
-      padding: 8px;
-      color: var(--hud-accent);
-      background: #040f16f2;
-      border: 1px solid #397789;
-      border-radius: 6px;
-      font: 600 10px/1.5 ui-monospace, monospace;
-      pointer-events: auto;
-    }
-    #mobile-debug-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      margin-bottom: 6px;
-      color: var(--hud-text);
-      font: 700 11px system-ui, sans-serif;
-    }
-    #mobile-debug-close {
-      min-width: 30px;
-      min-height: 30px;
-      padding: 0 8px;
-      color: var(--hud-text);
-      background: #123449;
-      border: 1px solid #397083;
-      border-radius: 4px;
-      font: 700 13px system-ui, sans-serif;
-    }
-    #mobile-debug-text {
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
+    /* Touch layout owns the whole screen: every Screen Info panel, the clock,
+       and the navball are hidden (simulation.js skips creating the Screen
+       Info toolbar as well, so nothing overlaps the roll slider). */
+    body.mobile-touch #clock-display,
+    body.mobile-touch #left-info-panels,
+    body.mobile-touch #right-info-panels,
+    body.mobile-touch #right-bottom-panels,
+    body.mobile-touch #navball-panel,
+    body.mobile-touch #fps-counter {
+      display: none !important;
     }
     @media (max-width: 1120px) {
       #simulation-container #clock-display { top: 52px; font-size: 28px; padding: 4px 10px; letter-spacing: 2px; min-width: 0; }
@@ -1236,19 +1269,25 @@
          un-hides it only on coarse-pointer (touch) devices. The overlay itself
          never captures touches (pointer-events: none); only the controls do. -->
     <div id="mobile-controls" hidden>
+      <div id="mobile-roll-slider" aria-label="Roll slider: drag left to roll left, right to roll right">
+        <span class="mobile-roll-label" aria-hidden="true">ROLL L</span>
+        <div id="mobile-roll-line" aria-hidden="true"></div>
+        <div id="mobile-roll-thumb"></div>
+        <span class="mobile-roll-label mobile-roll-label-right" aria-hidden="true">R</span>
+      </div>
       <div id="mobile-actions">
-        <button id="mobile-gyro-toggle" type="button" class="mobile-action-wide">Gyro: Off</button>
-        <button id="mobile-gyro-calibrate" type="button">Calibrate</button>
         <button id="mobile-camera-button" type="button">Camera</button>
         <button id="mobile-pause-button" type="button">Resume</button>
         <button id="mobile-stop-button" type="button">Stop</button>
         <button id="mobile-reset-button" type="button">Reset</button>
-        <button id="mobile-debug-button" type="button" class="mobile-action-wide">Debug</button>
-        <div id="mobile-gyro-status" hidden></div>
       </div>
-      <div id="mobile-joystick" aria-label="Translation joystick: up, down, left, right">
+      <div id="mobile-joystick" aria-label="Translation stick: up, down, left, right">
         <div id="mobile-joystick-cross"><span></span><span></span></div>
         <div id="mobile-joystick-knob"></div>
+      </div>
+      <div id="mobile-attitude-stick" aria-label="Attitude stick: left and right yaw, up and down pitch">
+        <div id="mobile-attitude-cross"><span></span><span></span></div>
+        <div id="mobile-attitude-knob"></div>
       </div>
       <div id="mobile-throttle" aria-label="Forward and backward slider">
         <span class="mobile-throttle-label" aria-hidden="true">FWD</span>
@@ -1257,13 +1296,6 @@
         <span class="mobile-throttle-label mobile-throttle-label-bottom" aria-hidden="true">REV</span>
       </div>
       <div id="mobile-gamepad-toast" hidden></div>
-      <div id="mobile-debug-panel" hidden>
-        <div id="mobile-debug-header">
-          <span>Sensor &amp; control debug</span>
-          <button id="mobile-debug-close" type="button" aria-label="Close debug panel">×</button>
-        </div>
-        <div id="mobile-debug-text"></div>
-      </div>
     </div>
   </div>
 

@@ -24,7 +24,7 @@ SatSim provides a 3D environment for practicing spacecraft maneuvers and explori
 - **Flight feedback:** monitor position, velocity, attitude, fuel, and docking status.
 - **Collision visualization:** compare the visual collision bounds with the actual physics box.
 - **Custom keyboard controls:** remap movement keys and import or export your bindings.
-- **Touch and gamepad support:** on-screen joystick, throttle slider, and gyro attitude control on phones and tablets; a standard gamepad (Xbox-style) flies the spacecraft on any device.
+- **Touch and gamepad support:** two-stick, two-slider touch layout on phones and tablets; a standard gamepad (Xbox-style) flies the spacecraft on any device.
 
 ## Quick Start
 
@@ -59,24 +59,23 @@ Select **Customize Controls** in the simulator to change or reset movement bindi
 
 ### Touch and Gamepad Controls
 
-Phones and tablets automatically show on-screen flight controls (desktops never do; force them on or off for testing with the `?mobileControls=on` or `?mobileControls=off` URL parameter):
+Phones and tablets automatically show a two-stick, two-slider touch layout with **all** HUD panels and the Screen Info toolbar hidden — the sticks and sliders own the screen (this is display-only; the simulation runs identically, and desktops never show the touch layout; force it on or off for testing with the `?mobileControls=on` or `?mobileControls=off` URL parameter).
 
 | Control | Location | Action |
 | --- | --- | --- |
-| Virtual joystick | Bottom left | Up/down (+Y/−Y) and side-to-side (+X/−X) translation |
-| Forward/backward slider | Right edge | Push up for forward (+Z), pull down for backward (−Z). It springs back to center (no thrust) when released. |
-| Gyro | **Gyro** button | Tilt the phone to command pitch, yaw, and roll. Tap **Calibrate** while holding the phone comfortably to define the neutral pose. |
-| Pause / Stop / Reset / Camera | Top left | Touch equivalents of **Backtick + P**, **Space**, **Backtick + R**, and **C** |
+| Translation stick | Bottom left | Side-to-side (+X/−X) and up/down (+Y/−Y) translation |
+| Attitude stick | Bottom right | Left/right = yaw, up/down = pitch (push forward = pitch down) |
+| Roll slider | Top left | Drag right to roll left, drag left to roll right (inverted). Springs back to center on release. |
+| Forward/backward slider | Right edge | Push up for forward (+Z), pull down for backward (−Z). Springs back to center (no thrust) when released. |
+| Buttons | Top center, one row | Touch equivalents of **C**, **Backtick + P**, **Space**, and **Backtick + R** |
 
-Every analog input has a deadzone: the joystick ignores the inner 18% of its travel, the slider ignores the 12% around its center, and all gyro axes ignore tilts under 15°. Gyro roll shares that deadzone but pulses its thrusters only 25% of the time, so roll feels much weaker than pitch and yaw. Gyro attitude needs a device with motion sensors and works over HTTPS or localhost; iOS shows a permission prompt when **Gyro** is first tapped.
+Every analog input has a deadzone (sticks ignore the inner 18% of travel, sliders the 12% around center) and ramps actuation with a **parabolic curve**: past the deadzone the input is normalized and squared to get the fraction of each 120 ms pulse period that the thrusters fire. Small inputs are therefore proportionally smaller — a quarter-deflection nudge pulses thrusters ~6% of the time, while a full-arm input holds them continuously. Screen inputs are on/off (keyboard, gamepad buttons, triggers, D-pad).
 
 ### Local Development Server
 
-`serve.py` serves the simulator over plain HTTP on port 8001 by default (`runserve.bat` does the same on Windows). Browsers only expose motion sensors to **secure origins**, which plain `http://<pc-ip>` is not, so the phone gyro needs one of these:
+`serve.py` serves the simulator over plain HTTP on port 8001 by default (`runserve.bat` does the same on Windows). The touch controls work fine over plain HTTP — the HTTPS mode is only needed if you want a secure origin for its own sake:
 
-- `python serve.py --https` — additionally starts an HTTPS server on port 8443. The first run generates a self-signed certificate (`selfsigned-cert.pem` / `selfsigned-key.pem`); accept the browser's "not private" warning once (Advanced → Proceed) and the gyro works over the local network. `--port`, `--tls-port`, and `--https-only` adjust the setup, and the URL of your PC is printed (install the `qrcode` Python package to also get a scannable code).
-- `adb reverse tcp:8001 tcp:8001` with the phone connected over USB — then open `http://localhost:8001` on the phone. Localhost counts as a secure origin, so no certificate is involved.
-- Chrome flag `chrome://flags/#unsafely-treat-insecure-origin-as-secure` — add `http://<pc-ip>:8001` and relaunch Chrome.
+- `python serve.py --https` — additionally starts an HTTPS server on port 8443. The first run generates a self-signed certificate (`selfsigned-cert.pem` / `selfsigned-key.pem`); accept the browser's "not private" warning once (Advanced → Proceed). `--port`, `--tls-port`, and `--https-only` adjust the setup, and the URL of your PC is printed (install the `qrcode` Python package to also get a scannable code).
 
 A connected gamepad works on any device, desktop included, using the standard browser mapping (an Xbox-style controller in XInput mode):
 
@@ -90,7 +89,7 @@ A connected gamepad works on any device, desktop included, using the standard br
 | Start | Pause or resume |
 | A | Stop all motion |
 
-Gamepad sticks ignore the inner 18% of their travel and the triggers ignore the first 15% of pull. Thrusters fire through the same fuel-consuming path as keyboard input, so custom key bindings, disabled thrusters, and the autopilot all keep working alongside these controls.
+Gamepad sticks share the parabolic ramp and ignore the inner 18% of their travel; the triggers ignore the first 15% of pull. Thrusters fire through the same fuel-consuming path as keyboard input, so custom key bindings, disabled thrusters, and the autopilot all keep working alongside these controls.
 
 ### View and Simulation Shortcuts
 
