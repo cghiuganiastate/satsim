@@ -28,6 +28,8 @@ import {
 import { AttitudeControlSystem } from './attitudeControl.js';
 import { LampManager } from './lampManager.js';
 import { StudentController } from './controller.js';
+import { MobileControls } from './mobileControls.js';
+
 import { createThrusterVisual, setThrusterEffectActive, updateThrusterEffects } from './thrusterEffects.js';
 // Extracted modules
 import { getConfiguration, getSpacecraftModel } from './configLoader.js';
@@ -798,6 +800,18 @@ export function startSimulation() {
   window.addEventListener('blur', clearManualControlState);
   initializeControlsPanel();
 
+  // Touch flight controls (shown only on phones/tablets) plus gamepad support
+  // on desktop. Its command tokens are merged into isKeyActive() below, so
+  // the virtual joystick/slider/gyro and a gamepad fire thrusters through the
+  // exact same fuel-consuming path as the keyboard.
+  const mobileControls = new MobileControls({
+    onPauseToggle: () => toggleSimulationPause(),
+    onStop: () => stopEverything(),
+    onReset: () => resetSimulation(),
+    onCameraCycle: () => camSys?.switchCameraMode()
+  });
+  window.mobileControls = mobileControls; // console access for live tuning
+
   function stopEverything() {
     if (!satBody) return;
     satBody.velocity.set(0,0,0);
@@ -932,6 +946,14 @@ export function startSimulation() {
       showDistanceInfo = visible;
       toggleUIVisibility('distance-info', visible);
     } });
+    // On phones/tablets the HUD cards would sit on top of the touch controls,
+    // so start with a decluttered screen (clock + navball stay). Players can
+    // re-enable any panel from the Screen Info menu; hiding panels never
+    // affects the simulation itself.
+    if (mobileControls.isTouchUI) {
+      ['flight-info-section', 'fuel-info-section', 'docking-info-section',
+       'controls', 'thruster-menu', 'controller-panel'].forEach(id => screenInfo.setEnabled(id, false));
+    }
     
     // Set up event listeners for timed firing controls and torque slider
     const timedFiringToggle = document.getElementById('timed-firing-toggle');
@@ -1098,6 +1120,12 @@ export function startSimulation() {
 
     const dt = clock.getDelta();
 
+    // Poll the gamepad / touch inputs once per frame. This refreshes the
+    // command set that isKeyActive() reads and keeps the pause button label
+    // in sync with the simulation state.
+    mobileControls.update();
+    mobileControls.setPaused(paused);
+
     // Skip shadow re-rendering when paused — nothing in the scene moves, so
     // the existing shadow map is still valid. This is a big win since the sim
     // starts (and often stays) paused/docked.
@@ -1157,12 +1185,14 @@ export function startSimulation() {
       updateThrusterMenuSpecialStates();
     }
 
-    // Helper: a key counts as "pressed" if it's down on the real keyboard OR
-    // held by the student controller. The controller drives the exact same
-    // thruster/fuel path as a human pilot, so its keys are merged in here.
+    // Helper: a key counts as "pressed" if it's down on the real keyboard,
+    // held by the student controller, or held by the mobile touch controls /
+    // gamepad (mobileControls.js). The controller and touch inputs drive the
+    // exact same thruster/fuel path as a human pilot, so they merge in here.
     const isKeyActive = (key) => {
       if (fineControlMode ? fineControlKeys[key] : keys[key]) return true;
-      return studentController ? studentController.getActiveKeys().has(key) : false;
+      if (studentController ? studentController.getActiveKeys().has(key) : false) return true;
+      return mobileControls ? mobileControls.getActiveCommands().has(key) : false;
     };
 
     if (!paused && satBody){

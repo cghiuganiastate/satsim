@@ -24,6 +24,7 @@ SatSim provides a 3D environment for practicing spacecraft maneuvers and explori
 - **Flight feedback:** monitor position, velocity, attitude, fuel, and docking status.
 - **Collision visualization:** compare the visual collision bounds with the actual physics box.
 - **Custom keyboard controls:** remap movement keys and import or export your bindings.
+- **Touch and gamepad support:** on-screen joystick, throttle slider, and gyro attitude control on phones and tablets; a standard gamepad (Xbox-style) flies the spacecraft on any device.
 
 ## Quick Start
 
@@ -55,6 +56,41 @@ These are the default bindings. The training hull uses red for X (left and right
 | Roll | O | U |
 
 Select **Customize Controls** in the simulator to change or reset movement bindings. Your preferences are saved in the current browser; export them to transfer a layout to another browser or computer.
+
+### Touch and Gamepad Controls
+
+Phones and tablets automatically show on-screen flight controls (desktops never do; force them on or off for testing with the `?mobileControls=on` or `?mobileControls=off` URL parameter):
+
+| Control | Location | Action |
+| --- | --- | --- |
+| Virtual joystick | Bottom left | Up/down (+Y/−Y) and side-to-side (+X/−X) translation |
+| Forward/backward slider | Right edge | Push up for forward (+Z), pull down for backward (−Z). It springs back to center (no thrust) when released. |
+| Gyro | **Gyro** button | Tilt the phone to command pitch, yaw, and roll. Tap **Calibrate** while holding the phone comfortably to define the neutral pose. |
+| Pause / Stop / Reset / Camera | Top left | Touch equivalents of **Backtick + P**, **Space**, **Backtick + R**, and **C** |
+
+Every analog input has a deadzone: the joystick ignores the inner 18% of its travel, the slider ignores the 12% around its center, and all gyro axes ignore tilts under 15°. Gyro roll shares that deadzone but pulses its thrusters only 25% of the time, so roll feels much weaker than pitch and yaw. Gyro attitude needs a device with motion sensors and works over HTTPS or localhost; iOS shows a permission prompt when **Gyro** is first tapped.
+
+### Local Development Server
+
+`serve.py` serves the simulator over plain HTTP on port 8001 by default (`runserve.bat` does the same on Windows). Browsers only expose motion sensors to **secure origins**, which plain `http://<pc-ip>` is not, so the phone gyro needs one of these:
+
+- `python serve.py --https` — additionally starts an HTTPS server on port 8443. The first run generates a self-signed certificate (`selfsigned-cert.pem` / `selfsigned-key.pem`); accept the browser's "not private" warning once (Advanced → Proceed) and the gyro works over the local network. `--port`, `--tls-port`, and `--https-only` adjust the setup, and the URL of your PC is printed (install the `qrcode` Python package to also get a scannable code).
+- `adb reverse tcp:8001 tcp:8001` with the phone connected over USB — then open `http://localhost:8001` on the phone. Localhost counts as a secure origin, so no certificate is involved.
+- Chrome flag `chrome://flags/#unsafely-treat-insecure-origin-as-secure` — add `http://<pc-ip>:8001` and relaunch Chrome.
+
+A connected gamepad works on any device, desktop included, using the standard browser mapping (an Xbox-style controller in XInput mode):
+
+| Gamepad input | Action |
+| --- | --- |
+| Left stick | Side-to-side and up/down translation |
+| Right stick | Yaw (left/right) and pitch (up/down; push forward = pitch down) |
+| RT / LT | Forward / backward translation |
+| LB / RB | Roll left / right |
+| D-pad | Translation mirroring the left stick |
+| Start | Pause or resume |
+| A | Stop all motion |
+
+Gamepad sticks ignore the inner 18% of their travel and the triggers ignore the first 15% of pull. Thrusters fire through the same fuel-consuming path as keyboard input, so custom key bindings, disabled thrusters, and the autopilot all keep working alongside these controls.
 
 ### View and Simulation Shortcuts
 
